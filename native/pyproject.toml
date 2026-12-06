@@ -4,11 +4,11 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "nd-prover-native"
-version = "3.2.0a1"
+version = "3.3.0"
 description = "C++ proof search engine for ND-Prover"
 license = "Apache-2.0"
 requires-python = ">=3.10"
-dependencies = ["nd-prover==3.2.0"]
+dependencies = ["nd-prover==3.3.0"]
 
 [tool.scikit-build]
 wheel.packages = ["nd_prover_native"]
