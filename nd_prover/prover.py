@@ -12,9 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from copy import deepcopy
+from bisect import insort
+from copy import copy, deepcopy
+from functools import lru_cache
 
 from .sat import *
+
+
+_SEARCH_CACHE_SIZE = 4096
+
+
+@lru_cache(maxsize=_SEARCH_CACHE_SIZE)
+def _constants(formula):
+    return frozenset(constants(formula))
 
 
 class ProverError(Exception):
@@ -65,7 +75,8 @@ class _Proof(_ProofObject):
     goal: Formula
 
     def __post_init__(self):
-        self.seq = self.seq[:]  # FIX: check if correct
+        self._inherited_constants = frozenset()
+        self.seq = self._seq
         super().__init__()
 
     @property
@@ -74,54 +85,184 @@ class _Proof(_ProofObject):
 
     @seq.setter
     def seq(self, new_seq):
-        self._seq = new_seq
+        self._seq = list(new_seq)
         self.init()
 
     def init(self):
-        self.formulas = {
-            obj.formula 
-            for obj in self.seq 
-            if obj.is_line()
-        }
-        self.formulas.discard(BoxMarker())
-        self.eff_assumptions = {
-            obj.formula 
-            for obj in self.seq 
-            if obj.is_line() and obj.is_eff_assumption
-        }
-        self.eff_assumptions.discard(BoxMarker())
-        self.used_constants = constants(self.goal).union(
-            *(constants(f) for f in self.eff_assumptions)
-        )
-        self.line_count = sum(
-            1 if obj.is_line() else obj.line_count 
-            for obj in self.seq
-        )
-        self.ip_count = sum(
-            (1 if obj.rule == "IP" else 0) 
-            if obj.is_line() else obj.ip_count 
-            for obj in self.seq
+        self._shared = False
+        self.formulas = set()
+        self.eff_assumptions = set()
+        self.line_count = self.ip_count = 0
+        self._reset_indexes()
+        subproofs = []
+
+        for obj in self.seq:
+            if obj.is_line():
+                self.formulas.add(obj.formula)
+                if obj.is_eff_assumption:
+                    self.eff_assumptions.add(obj.formula)
+                self.line_count += 1
+                self.ip_count += obj.rule == "IP"
+            else:
+                subproofs.append(obj)
+                self.line_count += obj.line_count
+                self.ip_count += obj.ip_count
+
+        marker = BoxMarker()
+        self.formulas.discard(marker)
+        self.eff_assumptions.discard(marker)
+        self._subproofs = tuple(subproofs)
+        self._assumption_constants = set()
+
+        for formula in self.eff_assumptions:
+            self._assumption_constants.update(_constants(formula))
+        self.used_constants = self._assumption_constants.union(
+            _constants(self.goal), self._inherited_constants
         )
 
     def copy(self):
-        return _Proof(self.seq, self.goal)
+        return self.fork(self.goal)
+
+    def __deepcopy__(self, memo):
+        stack = [(self, False)]
+        while stack:
+            obj, children_copied = stack.pop()
+            key = id(obj)
+
+            if key in memo:
+                continue
+            if obj.is_line():
+                memo[key] = copy(obj)
+            elif children_copied:
+                proof = copy(obj)
+                proof.seq = [memo[id(child)] for child in obj.seq]
+                memo[key] = proof
+            else:
+                stack.append((obj, True))
+                stack.extend((child, False) for child in obj.seq)
+
+        return memo[id(self)]
+
+    def fork(self, goal, *objs):
+        branch = copy(self)
+        _ProofObject.__init__(branch)
+        self._shared = branch._shared = True
+
+        if goal != self.goal:
+            branch.goal = goal
+            branch.used_constants = self._assumption_constants.union(
+                _constants(goal), self._inherited_constants
+            )
+        if objs:
+            branch.add(*objs)
+        return branch
+
+    def _detach(self):
+        if self._shared:
+            self._seq = self.seq.copy()
+            self.formulas = self.formulas.copy()
+            self.eff_assumptions = self.eff_assumptions.copy()
+            self._assumption_constants = self._assumption_constants.copy()
+            self.used_constants = self.used_constants.copy()
+            self._lines_by_type = self._lines_by_type.copy()
+
+            if self._first_lines is not None:
+                self._first_lines = self._first_lines.copy()
+                self._first_negations = self._first_negations.copy()
+                self._pending_implications = self._pending_implications.copy()
+                self._ready_implications = self._ready_implications.copy()
+
+            self._shared = False
+
+    def inherit_constants(self, constants):
+        self._inherited_constants = self._inherited_constants.union(constants)
+        self.used_constants = self.used_constants.union(constants)
 
     def add(self, *objs):
+        self._detach()
         for obj in objs:
             if obj.is_line():
                 f = obj.formula
-                self.formulas.add(f)
-                if obj.is_eff_assumption:
-                    self.eff_assumptions.add(f)
-                    self.used_constants.update(constants(f))
+                if not isinstance(f, BoxMarker):
+                    self.formulas.add(f)
+
+                    if obj.is_eff_assumption:
+                        self.eff_assumptions.add(f)
+                        found = _constants(f)
+                        self._assumption_constants.update(found)
+                        self.used_constants.update(found)
 
                 self.line_count += 1
                 if obj.rule == "IP":
                     self.ip_count += 1
+                if self._first_lines is not None:
+                    self._index_line(len(self.seq), obj)
+                for kind, lines in self._lines_by_type.items():
+                    if isinstance(f, kind):
+                        self._lines_by_type[kind] = (*lines, obj)
+
             else:
                 self.line_count += obj.line_count
                 self.ip_count += obj.ip_count
+                self._subproofs += (obj,)
             self.seq.append(obj)
+
+    def _reset_indexes(self):
+        self._first_lines = self._first_negations = None
+        self._pending_implications = self._ready_implications = None
+        self._lines_by_type = {}
+
+    def _index_line(self, position, line):
+        f = line.formula
+        if f not in self._first_lines:
+            self._first_lines[f] = line
+            for implication in self._pending_implications.pop(f, ()):
+                insort(self._ready_implications, implication)
+
+        if isinstance(f, Not):
+            self._first_negations.setdefault(f.inner, (position, line))
+        if isinstance(f, Imp):
+            implication = (position, line)
+            if f.left in self._first_lines:
+                self._ready_implications.append(implication)
+            else:
+                pending = self._pending_implications.get(f.left, ())
+                self._pending_implications[f.left] = (*pending, implication)
+
+    def _index_lines(self):
+        self._first_lines = {}
+        self._first_negations = {}
+        self._pending_implications = {}
+        self._ready_implications = []
+
+        for position, obj in enumerate(self.seq):
+            if obj.is_line():
+                self._index_line(position, obj)
+
+    def first_line(self, formula):
+        if self._first_lines is None:
+            self._index_lines()
+        return self._first_lines.get(formula)
+
+    def first_negation(self, formula):
+        if self._first_lines is None:
+            self._index_lines()
+        return self._first_negations.get(formula)
+
+    def lines_of_type(self, kind):
+        lines = self._lines_by_type.get(kind)
+        if lines is None:
+            lines = tuple(
+                obj for obj in self.seq
+                if obj.is_line() and isinstance(obj.formula, kind)
+            )
+            self._lines_by_type[kind] = lines
+        return lines
+
+    def ready_implications(self):
+        if self._first_lines is None:
+            self._index_lines()
+        return self._ready_implications
 
     def id_to_obj(self):
         id_to_obj = {}
@@ -140,6 +281,7 @@ class _Proof(_ProofObject):
                     citers = id_to_citers.setdefault(c, set())
                     citers.add(obj.id)
                 id_to_citers[obj.id] = set()
+
             else:
                 for k, v in obj.id_to_citers().items():
                     citers = id_to_citers.setdefault(k, set())
@@ -150,18 +292,25 @@ class _Proof(_ProofObject):
     def pop_reiteration(self, protected=()):
         end = self.seq[-1]
         if end.is_line() and end.rule == "R" and end.id not in protected:
+            first = self.first_line(end.formula)
+            self._detach()
             self.seq.pop()
-            self.line_count -= 1
+            if first is end:
+                self.init()
+            else:
+                self.line_count -= 1
+                self._reset_indexes()
             return end.citations[0]
         return end.id
 
     def commit_best_branch(self, branches):
         if not branches:
             return False
-        def key(p): return (p.line_count, p.ip_count)
-        # FIX: consider copying seq
-        self.seq = min(branches, key=key).seq
+        self.seq = min(branches, key=_Proof.score).seq
         return True
+
+    def score(self):
+        return self.line_count, self.ip_count
 
 
 class Eliminator:
@@ -233,44 +382,38 @@ class Eliminator:
             if end.formula == proof.goal and not end.is_assumption:
                 return True
 
-        for obj in proof.seq:
-            if obj.is_line() and obj.formula == proof.goal:
-                line = _Line(obj.formula, "R", (obj.id,))
-                proof.add(line)
-                return True
+        obj = proof.first_line(proof.goal)
+        if obj is not None:
+            line = _Line(obj.formula, "R", (obj.id,))
+            proof.add(line)
+            return True
         return False
 
     @staticmethod
     def X(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if obj.is_line() and isinstance(obj.formula, Bot):
-                line = _Line(proof.goal, "X", (obj.id,))
-                proof.add(line)
-                return True
+        for obj in proof.lines_of_type(Bot):
+            line = _Line(proof.goal, "X", (obj.id,))
+            proof.add(line)
+            return True
         return False
 
     @staticmethod
     def NotE(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Not)):
-                continue
-
-            for obj2 in proof.seq:
-                if obj2.is_line() and obj2.formula == f.inner:
-                    line = _Line(Bot(), "¬E", (obj.id, obj2.id))
-                    proof.add(line)
-                    return True
+        for obj in proof.lines_of_type(Not):
+            obj2 = proof.first_line(obj.formula.inner)
+            if obj2 is not None:
+                line = _Line(Bot(), "¬E", (obj.id, obj2.id))
+                proof.add(line)
+                return True
         return False
 
     @staticmethod
     def AndE(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, And)):
-                continue
-
+        for obj in proof.lines_of_type(And):
+            f = obj.formula
             for conjunct in (f.left, f.right):
                 if conjunct not in proof.formulas:
                     line = _Line(conjunct, "∧E", (obj.id,))
@@ -281,80 +424,71 @@ class Eliminator:
     @staticmethod
     def ImpE(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Imp)):
-                continue
+        for _, obj in proof.ready_implications():
+            f = obj.formula
             if f.right in proof.formulas:
                 continue
 
-            for obj2 in proof.seq:
-                if obj2.is_line() and obj2.formula == f.left:
-                    line = _Line(f.right, "→E", (obj.id, obj2.id))
-                    proof.add(line)
-                    return True
+            obj2 = proof.first_line(f.left)
+            line = _Line(f.right, "→E", (obj.id, obj2.id))
+            proof.add(line)
+            return True
         return False
 
     @staticmethod
     def IffE(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Iff)):
-                continue
-
+        for obj in proof.lines_of_type(Iff):
+            f = obj.formula
             have_left = f.left in proof.formulas
             have_right = f.right in proof.formulas
 
-            if have_left and not have_right:
-                for obj2 in proof.seq:
-                    if obj2.is_line() and obj2.formula == f.left:
-                        line = _Line(f.right, "↔E", (obj.id, obj2.id))
-                        proof.add(line)
-                        return True
+            if have_left == have_right:
+                continue
+            source = f.left if have_left else f.right
+            target = f.right if have_left else f.left
+            obj2 = proof.first_line(source)
 
-            if have_right and not have_left:
-                for obj2 in proof.seq:
-                    if obj2.is_line() and obj2.formula == f.right:
-                        line = _Line(f.left, "↔E", (obj.id, obj2.id))
-                        proof.add(line)
-                        return True
+            if obj2 is not None:
+                line = _Line(target, "↔E", (obj.id, obj2.id))
+                proof.add(line)
+                return True
         return False
 
     @staticmethod
     def DS(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Or)):
-                continue
+        for obj in proof.lines_of_type(Or):
+            f = obj.formula
             if f.left in proof.formulas or f.right in proof.formulas:
                 continue
+            left = proof.first_negation(f.left)
+            right = proof.first_negation(f.right)
 
-            for obj2 in proof.seq:
-                if obj2.is_line() and isinstance(f2 := obj2.formula, Not):
-                    line = None
-                    if f2.inner == f.left:
-                        line = _Line(f.right, "DS", (obj.id, obj2.id))
-                    elif f2.inner == f.right:
-                        line = _Line(f.left, "DS", (obj.id, obj2.id))
-                    if line is not None:
-                        proof.add(line)
-                        return True
+            if left is None and right is None:
+                continue
+            if left is not None and (right is None or left[0] <= right[0]):
+                obj2, conclusion = left[1], f.right
+            else:
+                obj2, conclusion = right[1], f.left
+
+            proof.add(_Line(conclusion, "DS", (obj.id, obj2.id)))
+            return True
         return False
 
     @staticmethod
     def MT(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Imp)):
-                continue
+        for obj in proof.lines_of_type(Imp):
+            f = obj.formula
             if Not(f.left) in proof.formulas:
                 continue
 
-            for obj2 in proof.seq:
-                if obj2.is_line() and isinstance(f2 := obj2.formula, Not):
-                    if f2.inner == f.right:
-                        line = _Line(Not(f.left), "MT", (obj.id, obj2.id))
-                        proof.add(line)
-                        return True
+            negation = proof.first_negation(f.right)
+            if negation is not None:
+                line = _Line(Not(f.left), "MT", (obj.id, negation[1].id))
+                proof.add(line)
+                return True
         return False
 
     @staticmethod
