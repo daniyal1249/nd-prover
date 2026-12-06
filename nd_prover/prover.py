@@ -14,9 +14,10 @@
 
 from bisect import insort
 from copy import copy, deepcopy
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 from .sat import *
+from .sat import _ValiditySession
 
 
 _SEARCH_CACHE_SIZE = 4096
@@ -558,12 +559,14 @@ class Eliminator:
     @staticmethod
     def ForallE(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Forall)):
-                continue
+        candidates = None
+        for obj in proof.lines_of_type(Forall):
+            f = obj.formula
+            if candidates is None:
+                candidates = _ground_terms(proof, prover._cache)
 
-            for term in _ground_terms(proof):
-                inner = sub_term(f.inner, f.var, lambda: term)
+            for term in candidates:
+                inner = prover._cache.instantiate(f, term)
                 if inner not in proof.formulas:
                     line = _Line(inner, "∀E", (obj.id,))
                     proof.add(line)
@@ -781,11 +784,9 @@ class Eliminator:
     @staticmethod
     def NotE_force(prover):
         proof = prover.proof
-        ds, es = prover.domain_semantics, prover.equality_semantics
-        result = check_validity(
-            prover.logic, proof.eff_assumptions, Bot(), ds, es
-        )
-        if result.status == "invalid":
+        if not proof.lines_of_type(Not):
+            return False
+        if prover._is_invalid(Bot()):
             return False
 
         branches = []
@@ -1147,6 +1148,37 @@ class Introducer:
         return True
 
 
+class _SearchCache:
+
+    @cached_property
+    def validity_session(self):
+        return _ValiditySession()
+
+    @cached_property
+    def valid_queries(self):
+        return set()
+
+    @cached_property
+    def ground_terms(self):
+        return lru_cache(maxsize=_SEARCH_CACHE_SIZE)(ground_terms)
+
+    @cached_property
+    def instantiate(self):
+        @lru_cache(maxsize=_SEARCH_CACHE_SIZE)
+        def instantiate(formula, term):
+            return sub_term(formula.inner, formula.var, lambda: term)
+        return instantiate
+
+    @cached_property
+    def frontier_terms(self):
+        terms, instantiate = self.ground_terms, self.instantiate
+
+        @lru_cache(maxsize=_SEARCH_CACHE_SIZE)
+        def frontier_terms(formula, term):
+            return terms(instantiate(formula, term))
+        return frontier_terms
+
+
 class Prover:
 
     def __init__(
@@ -1160,7 +1192,8 @@ class Prover:
         exhaustive=True,
         seen=None,
         deadline=None,
-        protected=()
+        protected=(),
+        _cache=None
     ):
         self.logic = logic
         self.intuitionistic = intuitionistic(logic)
@@ -1181,6 +1214,7 @@ class Prover:
         self.seen = {} if seen is None else seen
         self.deadline = deadline
         self.protected = protected
+        self._cache = _SearchCache() if _cache is None else _cache
 
     def prove(self):
         self.check_timeout()
@@ -1226,8 +1260,28 @@ class Prover:
             self.exhaustive,
             seen,
             self.deadline,
-            self.protected
+            self.protected,
+            _cache=self._cache
         )
+
+    def _is_invalid(self, goal):
+        assumptions = self.proof.eff_assumptions
+        ds, es = self.domain_semantics, self.equality_semantics
+        query = (self.logic, frozenset(assumptions), goal, ds, es)
+        valid_queries = self._cache.valid_queries
+        if query in valid_queries:
+            return False
+
+        result = check_validity(
+            self.logic, assumptions, goal, ds, es,
+            _session=self._cache.validity_session, _deadline=self.deadline
+        )
+
+        if result.status == "valid":
+            if len(valid_queries) >= _SEARCH_CACHE_SIZE:
+                valid_queries.clear()
+            valid_queries.add(query)
+        return result.status == "invalid"
 
     def check_timeout(self):
         if self.deadline is not None and time.monotonic() > self.deadline:
@@ -1378,24 +1432,23 @@ def _find_subproof(seq, assumption, conclusion):
     return None
 
 
-def _ground_terms(proof):
+def _ground_terms(proof, cache=None):
+    cache = _SearchCache() if cache is None else cache
+    ground_terms, frontier_terms = cache.ground_terms, cache.frontier_terms
     goal_terms = ground_terms(proof.goal)
     assumption_terms = set()
 
-    for obj in proof.seq:
-        if obj.is_line() and obj.is_eff_assumption:
-            assumption_terms.update(ground_terms(obj.formula))
+    for formula in proof.eff_assumptions:
+        assumption_terms.update(ground_terms(formula))
 
     seed = goal_terms.union(assumption_terms)
     if not seed:
         seed = {Func("a", ())}
 
     frontier = set()
-    for obj in proof.seq:
-        if obj.is_line() and isinstance(f := obj.formula, Forall):
-            for term in seed:
-                inner = sub_term(f.inner, f.var, lambda: term)
-                frontier.update(ground_terms(inner))
+    for obj in proof.lines_of_type(Forall):
+        for term in seed:
+            frontier.update(frontier_terms(obj.formula, term))
 
     result, seen = [], set()
     for group in (goal_terms, assumption_terms, seed, frontier):
