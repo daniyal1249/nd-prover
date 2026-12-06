@@ -1,0 +1,50 @@
+[
+  {
+    "group": "all",
+    "cases": 288,
+    "solved": 286,
+    "success_percent": 99.30555555555556,
+    "mean_lines_all": 8.63888888888889,
+    "mean_rules_all": 3.701388888888889,
+    "mean_lines_solved": 8.6993006993007,
+    "mean_rules_solved": 3.727272727272727,
+    "mean_generated_lines_solved": 6.031468531468532,
+    "mean_ms_all": 1.7416795110168297,
+    "failures": 1,
+    "timeouts": 0,
+    "input_errors": 1,
+    "errors": 0
+  },
+  {
+    "group": "propositional",
+    "cases": 203,
+    "solved": 203,
+    "success_percent": 100.0,
+    "mean_lines_all": 9.12807881773399,
+    "mean_rules_all": 3.7438423645320196,
+    "mean_lines_solved": 9.12807881773399,
+    "mean_rules_solved": 3.7438423645320196,
+    "mean_generated_lines_solved": 6.300492610837439,
+    "mean_ms_all": 0.9311635403898476,
+    "failures": 0,
+    "timeouts": 0,
+    "input_errors": 0,
+    "errors": 0
+  },
+  {
+    "group": "first_order",
+    "cases": 85,
+    "solved": 83,
+    "success_percent": 97.6470588235294,
+    "mean_lines_all": 7.470588235294118,
+    "mean_rules_all": 3.6,
+    "mean_lines_solved": 7.650602409638554,
+    "mean_rules_solved": 3.6867469879518073,
+    "mean_generated_lines_solved": 5.373493975903615,
+    "mean_ms_all": 3.677382358514211,
+    "failures": 1,
+    "timeouts": 0,
+    "input_errors": 1,
+    "errors": 0
+  }
+]

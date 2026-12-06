@@ -3,7 +3,8 @@ import time
 from nd_prover import *
 
 from ..proofs import (
-    make_problem, proof_lines, count_proof, serialize_proof, restore_proof
+    make_problem, proof_lines, count_proof, serialize_proof, restore_proof,
+    load_cpp_prover
 )
 from .corpus import SOURCE_ISSUES
 
@@ -23,6 +24,7 @@ def empty_result(spec):
 
 
 def run_one(spec, settings):
+    search = load_cpp_prover().prove if settings.get("backend") == "cpp" else prove
     row = empty_result(spec)
     start, cpu_start = time.perf_counter(), time.process_time()
     result = None
@@ -37,7 +39,7 @@ def run_one(spec, settings):
         try:
             for exhaustive in modes[settings["mode"]]:
                 stage_start = time.perf_counter()
-                result = prove(
+                result = search(
                     problem.logic, problem.premises, problem.conclusion,
                     derived_rules=settings["derived_rules"],
                     exhaustive=exhaustive, timeout=settings["timeout_ms"]

@@ -3,6 +3,10 @@
     "crotts-tate-5s.inputs.json": "e8ace0b3d63374ef26df4d568b99ad6b0a98417e0739613142deeb5b0eb6a202",
     "crotts-tate-5s.jsonl": "54937a1c62b6ce53d841d54f2ae773f9c4a3b4052bfab128ea79de12d89a121a",
     "crotts-tate-5s.metadata.json": "82f2b6a95bc13fd6983354fe55faceef5987802f6eac79829b2db88b1885a2e5",
-    "crotts-tate-5s.summary.json": "a0ea8b8fb1d51318d46ecc242a2ebca7690c21bbb251b551b40de3a92f33cf0e"
+    "crotts-tate-5s.summary.json": "a0ea8b8fb1d51318d46ecc242a2ebca7690c21bbb251b551b40de3a92f33cf0e",
+    "crotts-tate-cpp-5s.inputs.json": "e8ace0b3d63374ef26df4d568b99ad6b0a98417e0739613142deeb5b0eb6a202",
+    "crotts-tate-cpp-5s.jsonl": "b82e55076e88485b5706c7a1a5b3ba9152e154dfbfe23f36e2cf561b62f49d37",
+    "crotts-tate-cpp-5s.metadata.json": "20c451b07b522789cba697457837b491f393324bb5eeccfcc4ac875b66a74522",
+    "crotts-tate-cpp-5s.summary.json": "f21eec8c457af99be40a352f89c6713503cfc058204db82123176bbac35230d9"
   }
 }

@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from ..common import environment_metadata, file_hash, repair_jsonl
+from ..proofs import PROVER_BACKENDS, proof_backend_metadata
 from ..worker import Worker, WorkerError, WorkerTimeout
 from .corpus import SOURCE, load_problems, verify_source
 from .proofs import empty_result, run_one
@@ -21,6 +22,7 @@ def run_metadata(specs, settings):
     return {
         "schema_version": 1, "suite": "Crotts-Tate 288",
         **environment_metadata("crotts_tate"), **settings,
+        **proof_backend_metadata(settings.get("backend", "python")),
         "source_sha256": file_hash(SOURCE),
         "input_sha256": hashlib.sha256(
             json.dumps(inputs, sort_keys=True).encode()
@@ -111,12 +113,14 @@ def main():
     run.add_argument(
         "--output", help=(
             "JSONL output path; defaults to "
-            "results/local/crotts-tate-<seconds>s.jsonl."
+            "results/local/crotts-tate-<seconds>s.jsonl or "
+            "results/local/crotts-tate-cpp-<seconds>s.jsonl."
         )
     )
     run.add_argument(
         "--mode", choices=("staged", "exhaustive", "fast"), default="staged"
     )
+    run.add_argument("--backend", choices=PROVER_BACKENDS, default="python")
     run.add_argument("--timeout-ms", type=_positive_int, default=5000)
     run.add_argument("--hard-timeout-ms", type=_positive_int)
     run.add_argument(
@@ -146,13 +150,12 @@ def main():
             hard_timeout = args.hard_timeout_ms or count * args.timeout_ms + 2000
             if hard_timeout < count * args.timeout_ms:
                 raise ValueError("The watchdog must cover all search stages.")
-            output = args.output or DIRECTORY / (
-                f"results/local/crotts-tate-{args.timeout_ms / 1000:g}s.jsonl"
-            )
+            stem = "crotts-tate-cpp" if args.backend == "cpp" else "crotts-tate"
+            output = args.output or DIRECTORY / f"results/local/{stem}-{args.timeout_ms / 1000:g}s.jsonl"
             return run_benchmark(
                 specs[args.start - 1:args.end], output,
                 {
-                    "mode": args.mode, "timeout_ms": args.timeout_ms,
+                    "backend": args.backend, "mode": args.mode, "timeout_ms": args.timeout_ms,
                     "hard_timeout_ms": hard_timeout, "derived_rules": args.derived_rules
                 }, resume=not args.no_resume
             )
