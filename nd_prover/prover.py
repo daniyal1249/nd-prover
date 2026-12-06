@@ -739,7 +739,7 @@ class Eliminator:
             line = _Line(goal, "∨E", (obj.id, subproof1.id, subproof2.id))
             objs.append(line)
             branch = proof.fork(goal, *objs)
-            branches.append(branch)
+            prover.add_branch(branches, branch)
             if not prover.exhaustive:
                 break
 
@@ -811,7 +811,7 @@ class Eliminator:
 
             branch.pop_reiteration(prover.protected)
             if branch.seq != proof.seq:
-                branches.append(branch)
+                prover.add_branch(branches, branch)
                 if not prover.exhaustive:
                     break
 
@@ -855,7 +855,7 @@ class Eliminator:
 
                 branch.pop_reiteration(prover.protected)
                 if branch.seq != proof.seq:
-                    branches.append(branch)
+                    prover.add_branch(branches, branch)
                     # FIX: consider always breaking
                     if not prover.exhaustive:
                         break
@@ -997,7 +997,7 @@ class Introducer:
                 disjunct_id = branch.pop_reiteration(prover.protected)
                 line = _Line(proof.goal, "∨I", (disjunct_id,))
                 branch.add(line)
-                branches.append(branch)
+                prover.add_branch(branches, branch)
                 if not prover.exhaustive:
                     break
 
@@ -1255,6 +1255,7 @@ class Prover:
         protected=(),
         _cache=None,
         _speculative_depth=0,
+        _root_candidates=None,
         _line_limit=None
     ):
         self.logic = logic
@@ -1278,6 +1279,7 @@ class Prover:
         self.protected = protected
         self._cache = _SearchCache() if _cache is None else _cache
         self._speculative_depth = _speculative_depth
+        self._root_candidates = _root_candidates
         self._line_limit = _line_limit
 
     def prove(self):
@@ -1321,7 +1323,7 @@ class Prover:
         for strategy in strategies:
             p = self.new()
             if strategy(p):
-                branches.append(p.proof)
+                self.add_branch(branches, p.proof)
                 if not p.exhaustive:
                     break
 
@@ -1329,7 +1331,7 @@ class Prover:
             p = self.new()
             best_score = min((b.score() for b in branches), default=None)
             if Introducer.IP(p, best_score):
-                branches.append(p.proof)
+                self.add_branch(branches, p.proof)
 
         return self.proof.commit_best_branch(branches)
 
@@ -1338,6 +1340,13 @@ class Prover:
         if limit is None or self.proof.line_count <= limit:
             return True
         return self.proof.non_reiteration_count() <= limit
+
+    def add_branch(self, branches, branch):
+        branches.append(branch)
+        if self._root_candidates is not None:
+            end = branch.seq[-1]
+            if end.is_line() and end.formula == self.proof.goal:
+                self._root_candidates.append(branch.copy())
 
     def note_limit(self, reason):
         if self._cache.resource_limit is None:
@@ -1610,7 +1619,8 @@ def _search(
     derived_rules,
     exhaustive,
     timeout,
-    protected=()
+    protected=(),
+    root_candidates=None
 ):
     deadline = None
     if timeout is not None:
@@ -1624,7 +1634,8 @@ def _search(
         derived_rules,
         exhaustive=exhaustive,
         deadline=deadline,
-        protected=protected
+        protected=protected,
+        _root_candidates=root_candidates
     )
 
     try:
@@ -1641,6 +1652,22 @@ def _search(
     return ProofCompletionResult("success", proof)
 
 
+def _recover_candidate(candidates, check):
+    for candidate in sorted(candidates, key=_Proof.score):
+        try:
+            result = check(deepcopy(candidate))
+        except (
+            InferenceError,
+            ProofEditError,
+            KeyError,
+            IndexError,
+            RecursionError
+        ):
+            continue
+        if result is not None:
+            return result
+
+
 def complete_proof(
     logic,
     proof,
@@ -1648,7 +1675,9 @@ def complete_proof(
     equality_semantics=None,
     derived_rules=True,
     exhaustive=True,
-    timeout=None
+    timeout=None,
+    *,
+    _validate_candidate=None
 ):
     # Preserve the input proof and its existing objects
     try:
@@ -1656,6 +1685,10 @@ def complete_proof(
         protected = frozenset(proof.id_to_citers())
     except RecursionError:
         return ProofCompletionResult("failure", reason="depth_limit")
+
+    candidates = None
+    if _validate_candidate is not None and exhaustive and timeout is not None:
+        candidates = []
 
     result = _search(
         logic,
@@ -1665,7 +1698,8 @@ def complete_proof(
         derived_rules,
         exhaustive,
         timeout,
-        protected
+        protected,
+        root_candidates=candidates
     )
 
     if result.status == "success":
@@ -1673,6 +1707,16 @@ def complete_proof(
             Processor.clean(proof, protected)
         except RecursionError:
             return ProofCompletionResult("failure", reason="depth_limit")
+
+    elif result.status == "timeout" and candidates:
+        def checked_completion(candidate):
+            Processor.clean(candidate, protected)
+            if _validate_candidate(candidate):
+                return candidate
+
+        candidate = _recover_candidate(candidates, checked_completion)
+        if candidate is not None:
+            return ProofCompletionResult("success", candidate, result.reason)
     return result
 
 
@@ -1691,6 +1735,7 @@ def prove(
         proof = _Proof(seq, conclusion)
     except RecursionError:
         return ProofSearchResult("failure", reason="depth_limit")
+    candidates = [] if exhaustive and timeout is not None else None
 
     result = _search(
         logic,
@@ -1699,7 +1744,8 @@ def prove(
         equality_semantics,
         derived_rules,
         exhaustive,
-        timeout
+        timeout,
+        root_candidates=candidates
     )
 
     def checked_problem(candidate):
@@ -1715,6 +1761,10 @@ def prove(
         if not problem.errors() and problem.conclusion_reached():
             return problem
 
+    if result.status == "timeout" and candidates:
+        problem = _recover_candidate(candidates, checked_problem)
+        if problem is not None:
+            return ProofSearchResult("success", problem, result.reason)
     if result.status != "success":
         return ProofSearchResult(result.status, reason=result.reason)
 
