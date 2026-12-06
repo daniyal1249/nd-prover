@@ -327,7 +327,7 @@ class _Proof(_ProofObject):
 class Eliminator:
 
     @staticmethod
-    def elim(prover):
+    def elim(prover, reduce_equalities=False):
         while True:
             prover.check_timeout()
 
@@ -358,6 +358,10 @@ class Eliminator:
                 if prover.derived_rules and Eliminator.CQ(prover):
                     continue
                 if Eliminator.ForallE(prover):
+                    continue
+                if Eliminator.EqE(prover):
+                    continue
+                if reduce_equalities and Eliminator.EqE(prover, reduce=True):
                     continue
 
             if prover.modal:
@@ -581,6 +585,47 @@ class Eliminator:
                     line = _Line(inner, "∀E", (obj.id,))
                     proof.add(line)
                     return True
+        return False
+
+    @staticmethod
+    def EqE(prover, reduce=False):
+        proof = prover.proof
+        goal = proof.goal
+        if not reduce:
+            if isinstance(goal, Bot):
+                return False
+            if isinstance(goal, Eq) and goal.left == goal.right:
+                return False
+
+        sources = proof.seq if reduce else proof.lines_of_type(type(goal))
+        for eq, larger, smaller in _oriented_equalities(proof):
+            for obj in sources:
+                if not obj.is_line():
+                    continue
+
+                prover.check_timeout()
+                terms = prover._cache.ground_terms(obj.formula)
+
+                if reduce:
+                    if larger not in terms:
+                        continue
+                    inner = sub_term(obj.formula, larger, lambda: smaller)
+                    if isinstance(inner, Eq) and inner.left == inner.right:
+                        continue
+                    if inner in proof.formulas:
+                        continue
+
+                else:
+                    if larger not in terms and smaller not in terms:
+                        continue
+                    schemas = prover.logic.EqE((eq, obj))
+                    if not any(goal == schema for schema in schemas):
+                        continue
+                    inner = goal
+
+                line = _Line(inner, "=E", (eq.id, obj.id))
+                proof.add(line)
+                return True
         return False
 
     @staticmethod
@@ -864,6 +909,28 @@ class Eliminator:
                 return True
         return False
 
+    @staticmethod
+    def EqE_force(prover):
+        proof = prover.proof
+        if not proof.lines_of_type(Eq):
+            return False
+        goal = proof.goal
+        terms = prover._cache.ground_terms(goal)
+
+        for eq, larger, smaller in _oriented_equalities(proof):
+            if larger not in terms:
+                continue
+            inner = sub_term(goal, larger, lambda: smaller)
+            branch = proof.fork(inner)
+            p = prover.new(branch, copy_seen=True)
+
+            if p.prove():
+                source = branch.pop_reiteration(prover.protected)
+                branch.add(_Line(goal, "=E", (eq.id, source)))
+                proof.seq = branch.seq
+                return True
+        return False
+
 
 def _run_steps(steps):
     stack = [steps]
@@ -903,11 +970,22 @@ class Introducer:
                 return (yield from Introducer._forall_i(prover))
             case Exists():
                 return Introducer.ExistsI(prover)
+            case Eq():
+                return Introducer.EqI(prover)
             case Box():
                 return (yield from Introducer._box_i(prover))
             case Dia():
                 return (yield from Introducer._def_dia(prover))
         return False
+
+    @staticmethod
+    def EqI(prover):
+        proof = prover.proof
+        goal = proof.goal
+        if goal.left != goal.right or not is_ground_term(goal.left):
+            return False
+        proof.add(_Line(goal, "=I", ()))
+        return True
 
     @staticmethod
     def NotI(prover):
@@ -1328,10 +1406,16 @@ class Prover:
         if (yield from Introducer._intro(self)):
             return True
 
+        if self.first_order and Eliminator.EqE(self, reduce=True):
+            if Eliminator.elim(self, reduce_equalities=True):
+                return True
+            return (yield from self._prove())
+
         strategies = (
             lambda p: Eliminator.NotE_force(p) and p.prove(),
             lambda p: Eliminator.ImpE_force(p) and p.prove(),
             lambda p: Eliminator.IffE_force(p) and p.prove(),
+            lambda p: p.first_order and Eliminator.EqE_force(p),
             lambda p: p.first_order and not witness_first and Eliminator.ExistsE(p),
             lambda p: Eliminator.OrE(p),
         )
@@ -1588,6 +1672,21 @@ def _find_subproof(seq, assumption, conclusion):
         if start.formula == assumption and end.formula == conclusion:
             return obj
     return None
+
+
+def _oriented_equalities(proof):
+    def order(term):
+        return len(str(term)), repr(term)
+
+    equalities = []
+    for obj in proof.lines_of_type(Eq):
+        left, right = obj.formula.left, obj.formula.right
+        if left == right or not (is_ground_term(left) and is_ground_term(right)):
+            continue
+        smaller, larger = sorted((left, right), key=order)
+        equalities.append((obj, larger, smaller))
+    # Reducing to smaller terms prevents growth from identities such as a = f(a)
+    return sorted(equalities, key=lambda eq: order(eq[2]))
 
 
 def _ground_terms(proof, cache=None):
