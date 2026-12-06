@@ -5,8 +5,9 @@
  *
  * - Splits on '∴'. If absent, treats the whole text as a conclusion with no premises.
  * - Premises are split on top-level commas/semicolons (same behavior as the editor).
- * - Only auto-fills links whose href is '#'. Any other href is treated
- *   as a manual override and left untouched.
+ * - Uses the path of the current Proof editor navigation link.
+ * - Builds snapshots for links whose href is '#' and preserves the snapshots
+ *   already present in editor links.
  * - Logic is required per section: each exercises section must set `data-logic`.
  *
  * Dependencies:
@@ -78,11 +79,20 @@ function buildSnapshot({ logic, premisesText, conclusionText }) {
 }
 
 function hydrateExerciseLinks() {
+  const editorLink = document.getElementById('nav-editor')
+  const editorPath = editorLink?.pathname === '/generate' ? '/generate' : '/'
   const links = document.querySelectorAll('a.exercise-link')
 
   links.forEach((a) => {
     const rawHref = a.getAttribute('href')
     const href = String(rawHref || '').trim()
+    if (
+      href.startsWith(`/#${HASH_PARAM}=`) ||
+      href.startsWith(`/generate#${HASH_PARAM}=`)
+    ) {
+      a.href = `${editorPath}${href.slice(href.indexOf('#'))}`
+      return
+    }
     if (href !== '#') {
       return
     }
@@ -96,7 +106,7 @@ function hydrateExerciseLinks() {
     const { premisesText, conclusionText } = parseArgumentText(a.textContent)
     const snapshot = buildSnapshot({ logic, premisesText, conclusionText })
     const encoded = base64UrlEncode(JSON.stringify(snapshot))
-    a.href = `/#${HASH_PARAM}=${encoded}`
+    a.href = `${editorPath}#${HASH_PARAM}=${encoded}`
   })
 }
 
@@ -138,3 +148,5 @@ if (document.readyState === 'loading') {
   hydrateExerciseLinks()
   enhanceExerciseRows()
 }
+
+window.addEventListener('pageshow', hydrateExerciseLinks)

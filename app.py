@@ -547,6 +547,13 @@ def index():
     return render_template("index.html", rule_names=list(Rules.rules))
 
 
+@app.get("/generate")
+def generate():
+    return render_template(
+        "index.html", rule_names=list(Rules.rules), show_generate=True
+    )
+
+
 @app.get("/exercises/tfl")
 def exercises_tfl():
     return render_template("exercises_tfl.html")

@@ -16,12 +16,12 @@ const STORAGE_KEY = 'proof-editor-url';
  */
 export function syncEditorLink() {
   const link = document.getElementById('nav-editor');
+  const { pathname, search, hash } = window.location;
   let href = '/';
 
   try {
-    if (window.location.pathname === '/') {
-      href =
-        `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (pathname === '/' || pathname === '/generate') {
+      href = `${pathname}${search}${hash}`;
       sessionStorage.setItem(STORAGE_KEY, href);
     } else {
       href = sessionStorage.getItem(STORAGE_KEY) || '/';
