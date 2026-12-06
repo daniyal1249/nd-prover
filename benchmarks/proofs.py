@@ -1,5 +1,37 @@
 from nd_prover import *
 
+from .common import file_hash
+
+
+PROVER_BACKENDS = ("python", "cpp")
+
+
+def load_cpp_prover():
+    try:
+        import nd_prover_native
+    except ImportError as exc:
+        raise ValueError(
+            "Could not load the C++ prover. Install it with "
+            f"`python -m pip install . ./native`. Import error: {exc}"
+        ) from exc
+    return nd_prover_native
+
+
+def proof_backend_metadata(backend):
+    if backend not in PROVER_BACKENDS:
+        raise ValueError(f"Unknown proof search backend: {backend}.")
+    metadata = {"backend": backend}
+    if backend == "cpp":
+        adapter = load_cpp_prover()
+        import _nd_prover_port
+
+        metadata.update(
+            cpp_build=_nd_prover_port.build_info(),
+            cpp_extension_sha256=file_hash(_nd_prover_port.__file__),
+            cpp_adapter_sha256=file_hash(adapter.__file__)
+        )
+    return metadata
+
 
 def make_problem(spec, derived_rules):
     logic = {"TFL": TFL, "FOL": FOL, "K": K, "T": T, "S4": S4, "S5": S5}[spec.logic]
