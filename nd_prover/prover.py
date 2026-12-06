@@ -751,9 +751,8 @@ class Eliminator:
         goal = proof.goal
         branches = []
 
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Exists)):
-                continue
+        for obj in proof.lines_of_type(Exists):
+            f = obj.formula
             m = Metavar(is_ground_term)
             schema = sub_term(f.inner, f.var, lambda: m)
 
@@ -767,17 +766,19 @@ class Eliminator:
             if matched:
                 continue
 
-            c = _fresh_constant(proof)
-            if c is None:
-                prover.note_limit("fresh_constants")
-                continue
-            inner = sub_term(f.inner, f.var, lambda: c)
+            inner = f.inner
+            if f.var in free_vars(inner):
+                c = _fresh_constant(proof, _constants(f))
+                if c is None:
+                    prover.note_limit("fresh_constants")
+                    continue
+                inner = sub_term(inner, f.var, lambda: c)
             subproof = _find_subproof(proof.seq, inner, goal)
 
             objs = []
             if subproof is None:
                 assumption = _Line(inner, "AS", ())
-                subproof = _Proof(proof.seq + [assumption], goal)
+                subproof = proof.fork(goal, assumption)
                 p = prover.new(subproof)
                 if not p.prove():
                     continue
@@ -786,9 +787,8 @@ class Eliminator:
 
             line = _Line(goal, "∃E", (obj.id, subproof.id))
             objs.append(line)
-            branch = _Proof(proof.seq + objs, goal)
-            branches.append(branch)
-            # if not prover.exhaustive:  # FIX: break?
+            branch = proof.fork(goal, *objs)
+            prover.add_branch(branches, branch)
             break
 
         return proof.commit_best_branch(branches)
@@ -1104,9 +1104,22 @@ class Introducer:
                 return True
             m.value = None
 
-        for term in _ground_terms(proof):
-            inner = sub_term(exists.inner, exists.var, lambda: term)
-            branch = _Proof(proof.seq, inner)
+        if prover.try_exists_elim():
+            return True
+        instances = (
+            sub_term(exists.inner, exists.var, lambda: t)
+            for t in _ground_terms(proof, prover._cache)
+        )
+
+        if not prover.exhaustive and isinstance(exists.inner, And):
+            def supported(formula):
+                left_supported = formula.left in proof.formulas
+                right_supported = formula.right in proof.formulas
+                return left_supported + right_supported
+            instances = sorted(instances, key=supported, reverse=True)
+
+        for inner in instances:
+            branch = proof.fork(inner)
             p = prover.new(branch)
             if not p.prove():
                 continue
@@ -1114,7 +1127,7 @@ class Introducer:
             inner_id = branch.pop_reiteration(prover.protected)
             line = _Line(exists, "∃I", (inner_id,))
             branch.add(line)
-            branches.append(branch)
+            prover.add_branch(branches, branch)
             # if not prover.exhaustive:  # FIX: break?
             break
 
@@ -1308,6 +1321,10 @@ class Prover:
         if not self.enter_state():
             return False
 
+        goal = self.proof.goal
+        witness_first = isinstance(goal, (Bot, Exists))
+        if self.first_order and isinstance(goal, Bot) and self.try_exists_elim():
+            return True
         if (yield from Introducer._intro(self)):
             return True
 
@@ -1315,7 +1332,7 @@ class Prover:
             lambda p: Eliminator.NotE_force(p) and p.prove(),
             lambda p: Eliminator.ImpE_force(p) and p.prove(),
             lambda p: Eliminator.IffE_force(p) and p.prove(),
-            lambda p: p.first_order and Eliminator.ExistsE(p),
+            lambda p: p.first_order and not witness_first and Eliminator.ExistsE(p),
             lambda p: Eliminator.OrE(p),
         )
 
@@ -1340,6 +1357,15 @@ class Prover:
         if limit is None or self.proof.line_count <= limit:
             return True
         return self.proof.non_reiteration_count() <= limit
+
+    def try_exists_elim(self):
+        if not self.first_order or not self.proof.lines_of_type(Exists):
+            return False
+        branch = self.new(copy_seen=True)
+        if not Eliminator.ExistsE(branch):
+            return False
+        self.proof.seq = branch.proof.seq
+        return True
 
     def add_branch(self, branches, branch):
         branches.append(branch)
