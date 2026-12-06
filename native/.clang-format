@@ -1,0 +1,36 @@
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: c++20
+ColumnLimit: 100
+IndentWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+UseTab: Never
+LineEnding: LF
+NamespaceIndentation: None
+BreakBeforeBraces: Attach
+BreakTemplateDeclarations: Yes
+PenaltyReturnTypeOnItsOwnLine: 2000
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+DerivePointerAlignment: false
+InsertBraces: true
+InsertNewlineAtEOF: true
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: Inline
+BinPackArguments: false
+BinPackParameters: OnePerLine
+IncludeBlocks: Regroup
+IncludeIsMainRegex: '(_operations)?$'
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<nanobind/'
+    Priority: 2
+  - Regex: '^<'
+    Priority: 3
