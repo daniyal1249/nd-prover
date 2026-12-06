@@ -1133,7 +1133,16 @@ def evaluate(formula, model):
             return False
 
 
-def check_validity_tfl(premises, conclusion, max_vars, countermodel=False):
+def _deadline_reached(deadline):
+    return deadline is not None and time.monotonic() >= deadline
+
+
+def check_validity_tfl(
+    premises, conclusion, max_vars, countermodel=False, *, deadline=None
+):
+    if _deadline_reached(deadline):
+        return ValidityResult("unknown")
+
     all_vars = set()
     for premise in premises:
         all_vars.update(prop_vars(premise))
@@ -1145,6 +1154,8 @@ def check_validity_tfl(premises, conclusion, max_vars, countermodel=False):
     sorted_vars = sorted(all_vars)
 
     for i in range(2 ** n):
+        if _deadline_reached(deadline):
+            return ValidityResult("unknown")
         model = {
             (var, 0): bool(i & (1 << (n - 1 - j)))
             for j, var in enumerate(sorted_vars)
@@ -1166,20 +1177,32 @@ def check_validity(
     equality_semantics=None,
     countermodel=False,
     small=True,
-    timeout=100
+    timeout=100,
+    *,
+    _deadline=None
 ):
+    deadline = _deadline
+    if timeout is not None:
+        local_deadline = time.monotonic() + timeout / 1000
+        if deadline is None or local_deadline < deadline:
+            deadline = local_deadline
+    if _deadline_reached(deadline):
+        return ValidityResult("unknown")
+
     cm = countermodel
     small = cm and small
-    if not intuitionistic(logic):
-        if all(is_tfl_formula(p) for p in premises):
-            if is_tfl_formula(conclusion):
-                result = check_validity_tfl(premises, conclusion, 15, cm)
-                if result.status != "unknown":
-                    return result
+    premises = tuple(premises)
+    if (
+        not intuitionistic(logic)
+        and all(is_tfl_formula(p) for p in premises)
+        and is_tfl_formula(conclusion)
+    ):
+        result = check_validity_tfl(premises, conclusion, 8, cm, deadline=deadline)
+        if result.status != "unknown":
+            return result
 
-    deadline = None
-    if timeout is not None:
-        deadline = time.monotonic() + timeout / 1000
+    if _deadline_reached(deadline):
+        return ValidityResult("unknown")
 
     translator = Translator(
         logic, domain_semantics, equality_semantics, cm, small, deadline
