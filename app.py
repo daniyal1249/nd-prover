@@ -1,8 +1,25 @@
 from __future__ import annotations
 
+from os import getenv
+
 from flask import Flask, jsonify, render_template, request
 
 from nd_prover import *
+
+
+_proof_backend = getenv("ND_PROVER_BACKEND", "native")
+if _proof_backend == "native":
+    from nd_prover_native import (
+        HintProcessor as Processor,
+        complete_proof,
+        prove,
+        strict_elim as _import_strict_lines
+    )
+elif _proof_backend == "python":
+    def _import_strict_lines(prover, target):
+        Eliminator.strict_elim(prover, target)
+else:
+    raise ValueError("ND_PROVER_BACKEND must be 'python' or 'native'.")
 
 
 app = Flask(
@@ -312,7 +329,7 @@ def _complete_hint(problem, scopes, goal):
             problem.equality_semantics,
             problem.derived_rules
         )
-        Eliminator.strict_elim(p, proof)
+        _import_strict_lines(p, proof)
 
     # Root validity is already checked before requesting a hint.
     if len(scopes) > 1:
