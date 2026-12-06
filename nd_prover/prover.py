@@ -1385,9 +1385,20 @@ class Processor:
 
     @staticmethod
     def translate(seq, target, logic, id_to_idx):
-        active_subproof = False
+        while target.seq and target.seq[-1].is_subproof():
+            target = target.seq[-1]
 
-        for obj in seq:
+        stack = [(target, iter(seq), None)]
+        while stack:
+            target, objects, subproof_id = stack[-1]
+            obj = next(objects, None)
+
+            if obj is None:
+                stack.pop()
+                if subproof_id is not None:
+                    id_to_idx[subproof_id] = target.idx
+                continue
+
             if obj.is_line():
                 rule = getattr(Rules, obj.rule, None)
                 if rule is None:
@@ -1396,28 +1407,15 @@ class Processor:
 
                 citations = tuple(id_to_idx[c] for c in obj.citations)
                 j = Justification(rule, citations)
-
-                if active_subproof:
-                    target.end_subproof(obj.formula, j)
-                    active_subproof = False
-                else:
-                    target.add_line(obj.formula, j)
-
-                id_to_idx[obj.id] = target.idx[1]
+                target._add_line_current(obj.formula, j)
+                id_to_idx[obj.id] = target.seq[-1].idx
                 continue
 
             assumption = obj.seq[0]
-
-            if active_subproof:
-                target.end_and_begin_subproof(assumption.formula)
-            else:
-                target.begin_subproof(assumption.formula)
-
-            start_idx = target.idx[1]
-            id_to_idx[assumption.id] = start_idx
-            Processor.translate(obj.seq[1:], target, logic, id_to_idx)
-            id_to_idx[obj.id] = (start_idx, target.idx[1])
-            active_subproof = True
+            target._begin_subproof_current(assumption.formula)
+            subproof = target.seq[-1]
+            id_to_idx[assumption.id] = subproof.seq[0].idx
+            stack.append((subproof, iter(obj.seq[1:]), obj.id))
 
 
 def _find_subproof(seq, assumption, conclusion):
