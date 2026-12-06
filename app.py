@@ -328,6 +328,34 @@ def _complete_hint(problem, scopes, goal):
         if result.status != "valid":
             return result.status
 
+    start = 1 if scope.assumption is not None else 0
+
+    def completed_lines(completion):
+        if strict_parent is not None:
+            Processor.clean(completion, protected)
+
+        target = Proof(scope.seq[:start], scope.context, scope.strict_context)
+        id_to_idx = {obj.id: idx for idx, obj in converted.items()}
+        Processor.translate(
+            completion.seq[len(context) + start:],
+            target,
+            problem.logic,
+            id_to_idx
+        )
+        return target.seq
+
+    def validate_candidate(completion):
+        trial = Proof(
+            completed_lines(completion), scope.context, scope.strict_context
+        )
+        if trial.conclusion != goal:
+            return False
+        for parent in reversed(scopes[:-1]):
+            trial = Proof(
+                parent.seq[:-1] + [trial], parent.context, parent.strict_context
+            )
+        return not trial.errors()
+
     for exhaustive in (True, False):
         result = complete_proof(
             problem.logic,
@@ -336,27 +364,15 @@ def _complete_hint(problem, scopes, goal):
             problem.equality_semantics,
             problem.derived_rules,
             exhaustive=exhaustive,
-            timeout=5000
+            timeout=5000,
+            _validate_candidate=validate_candidate
         )
         if result.status == "success":
             break
     if result.status != "success":
         return result.status
 
-    if strict_parent is not None:
-        # Imports are generated material, so unused imports can be removed.
-        Processor.clean(result.proof, protected)
-
-    start = 1 if scope.assumption is not None else 0
-    target = Proof(scope.seq[:start], scope.context, scope.strict_context)
-    id_to_idx = {obj.id: idx for idx, obj in converted.items()}
-    Processor.translate(
-        result.proof.seq[len(context) + start:],
-        target,
-        problem.logic,
-        id_to_idx
-    )
-    scope.seq = target.seq
+    scope.seq = completed_lines(result.proof)
     if problem.errors() or scope.conclusion != goal:
         return "failure"
     return "success"
