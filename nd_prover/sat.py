@@ -702,7 +702,7 @@ class Translator:
 
         return constraints
 
-    def check(self):
+    def check(self, *assumptions):
         if self.deadline is not None:
             remaining = self.deadline - time.monotonic()
             if remaining <= 0:
@@ -710,7 +710,7 @@ class Translator:
             self.solver.setOption(
                 "tlimit-per", str(max(1, int(remaining * 1000)))
             )
-        return self.solver.check()
+        return self.solver.check(*assumptions)
 
     def minimize(self):
         best = self.extract()
@@ -1099,6 +1099,55 @@ class Translator:
         return smt.is_true(model.eval(formula, model_completion=True))
 
 
+class _ValiditySession:
+    _MAX_QUERIES = 128
+
+    def __init__(self):
+        self.semantics = None
+        self.translator = None
+        self.translations = {}
+        self.queries = 0
+
+    def check(self, logic, premises, conclusion, domain, equality, deadline):
+        semantics = (logic, domain, equality)
+        if self.semantics != semantics or self.queries >= self._MAX_QUERIES:
+            self.translator = Translator(logic, domain, equality, False, False)
+            self.translator.solver.setOption("incremental", "true")
+            self.semantics = semantics
+            self.translations.clear()
+            self.queries = 0
+        self.queries += 1
+
+        translator = self.translator
+        if deadline is None and translator.deadline is not None:
+            translator.solver.setOption("tlimit-per", "0")
+        translator.deadline = deadline
+        translator.funcs.clear()
+        translator.preds.clear()
+        formulas = [self._translate(p) for p in premises]
+        formulas.append(smt.Not(self._translate(conclusion)))
+        formulas.extend(translator.semantic_constraints())
+        return translator.check(*formulas)
+
+    def _translate(self, formula):
+        translator = self.translator
+        entry = self.translations.get(formula)
+        if entry is None:
+            funcs, preds = translator.funcs, translator.preds
+            translator.funcs, translator.preds = {}, {}
+            try:
+                term = translator.translate(formula, translator.root)
+                entry = (term, translator.funcs, translator.preds)
+            finally:
+                translator.funcs, translator.preds = funcs, preds
+            self.translations[formula] = entry
+
+        term, funcs, preds = entry
+        translator.funcs.update(funcs)
+        translator.preds.update(preds)
+        return term
+
+
 def prop_vars(formula):
     match formula:
         case Pred(name, args):
@@ -1179,6 +1228,7 @@ def check_validity(
     small=True,
     timeout=100,
     *,
+    _session=None,
     _deadline=None
 ):
     deadline = _deadline
@@ -1203,6 +1253,17 @@ def check_validity(
 
     if _deadline_reached(deadline):
         return ValidityResult("unknown")
+
+    if _session is not None and not cm:
+        result = _session.check(
+            logic, premises, conclusion, domain_semantics, equality_semantics, deadline
+        )
+        if result == smt.sat:
+            return ValidityResult("invalid")
+        if result == smt.unsat:
+            return ValidityResult("valid")
+        if _deadline_reached(deadline):
+            return ValidityResult("unknown")
 
     translator = Translator(
         logic, domain_semantics, equality_semantics, cm, small, deadline
