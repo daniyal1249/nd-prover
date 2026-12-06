@@ -329,15 +329,11 @@ class IFOL(IPL):
         a = _verify_arity(premises, 1)
         if not (a.is_line() and isinstance(conclusion, Exists)):
             raise InferenceError()
-        var = conclusion.var
-        def ignore(v): return v == var
-
-        schemas = [Exists(var, a.formula)]
-        for t in ground_terms(a.formula):
-            def gen(): return Metavar(lambda obj: obj in {t, var})
-            inner = sub_term(a.formula, t, gen, ignore)
-            schemas.append(Exists(var, inner))
-        return schemas
+        m = Metavar(is_ground_term)
+        instance = sub_term(conclusion.inner, conclusion.var, lambda: m)
+        if a.formula != instance:
+            raise InferenceError()
+        return [conclusion]
     
     @Rules.add("∃E")
     def ExistsE(premises, scope, **kwargs):
