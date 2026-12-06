@@ -378,6 +378,11 @@ class Eliminator:
                     continue
                 if prover.derived_rules and Eliminator.CBF(prover):
                     continue
+                if not prover.intuitionistic:
+                    if Eliminator.ND(prover):
+                        continue
+                    if prover.derived_rules and Eliminator.NI(prover):
+                        continue
 
             return False
 
@@ -709,6 +714,28 @@ class Eliminator:
             if forall_box not in proof.formulas:
                 line = _Line(forall_box, "CBF", (obj.id,))
                 proof.add(line)
+                return True
+        return False
+
+    @staticmethod
+    def ND(prover):
+        proof = prover.proof
+        for obj in proof.lines_of_type(Not):
+            if not isinstance(obj.formula.inner, Eq):
+                continue
+            box = Box(obj.formula)
+            if box not in proof.formulas:
+                proof.add(_Line(box, "ND", (obj.id,)))
+                return True
+        return False
+
+    @staticmethod
+    def NI(prover):
+        proof = prover.proof
+        for obj in proof.lines_of_type(Eq):
+            box = Box(obj.formula)
+            if box not in proof.formulas:
+                proof.add(_Line(box, "NI", (obj.id,)))
                 return True
         return False
 
@@ -1229,11 +1256,79 @@ class Introducer:
             p = prover.new(subproof, ip=True, structural=True)  # FIX: copy?
 
             if not (yield p):
+                if prover.intuitionistic:
+                    return False
+                if prover.s5 and (yield from Introducer._box_i_r5(prover)):
+                    return True
+                if prover.first_order and prover.domain_semantics == "constant":
+                    return (yield from Introducer._box_i_barcan(prover))
                 return False
 
         line = _Line(proof.goal, "☐I", (subproof.id,))
         objs = (line,) if found else (subproof, line)
         proof.add(*objs)
+        return True
+
+    @staticmethod
+    def _box_i_r5(prover):
+        proof = prover.proof
+        inner = proof.goal.inner
+        while isinstance(inner, Box):
+            inner = inner.inner
+
+        match inner:
+            case Dia(formula):
+                needed = Not(Box(Not(formula)))
+            case Not(Box(Not())):
+                needed = inner
+            case _:
+                return False
+
+        if needed in proof.formulas:
+            return False
+
+        branch = proof.fork(needed)
+        p = prover.new(branch, ip=False, copy_seen=True)
+        if not (yield p):
+            return False
+        branch.pop_reiteration(prover.protected)
+
+        branch = branch.fork(proof.goal)
+        p = prover.new(branch, copy_seen=True, structural=True)
+        if not (yield from Introducer._box_i(p)):
+            return False
+        proof.seq = branch.seq
+        return True
+
+    @staticmethod
+    def _box_i_barcan(prover):
+        proof = prover.proof
+        match proof.goal.inner:
+            case Forall() as universal:
+                pass
+            case Not(Exists(var, inner)) if prover.derived_rules:
+                universal = Forall(var, Not(inner))
+            case _:
+                return False
+
+        box = Box(universal)
+        if box in proof.formulas:
+            return False
+
+        needed = Forall(universal.var, Box(universal.inner))
+        branch = proof.fork(needed)
+        p = prover.new(branch, copy_seen=True)
+        if not (yield p):
+            return False
+        needed_id = branch.pop_reiteration(prover.protected)
+        branch.add(_Line(box, "BF", (needed_id,)))
+
+        if box != proof.goal:
+            branch = branch.fork(proof.goal)
+            p = prover.new(branch, copy_seen=True, structural=True)
+            if not (yield from Introducer._box_i(p)):
+                return False
+        proof.seq = branch.seq
         return True
 
     @staticmethod
