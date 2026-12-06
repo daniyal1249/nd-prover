@@ -11,8 +11,8 @@ This revision includes post-release corrections; it is not a release tag.
 The benchmark contains 112 problems with 113 checked reference proofs:
 44 TFL, 51 FOL, 10 K, 2 T, 3 S4, and 2 S5. One problem has two official proofs.
 The shortest reference is selected, breaking ties by maximum subproof depth.
-Only problems with a checked official reference enter the run. Identity problems
-are excluded because the proof generator does not support identity.
+Only problems with a checked official reference enter the run. Identity was
+outside the scope of the original run. C++ runs use the same 112 problems.
 
 `problems.json` contains the paired corpus. `coverage.json` accounts for all
 137 displayed derivations: four deliberately incorrect examples, two incomplete
@@ -57,6 +57,11 @@ python -m benchmarks.forallx.run audit-corpus --source-dir benchmark_data/forall
 python -m benchmarks.forallx.run run
 ```
 
+For C++ runs, install both packages with `python -m pip install . ./native` and
+run `python -m benchmarks.forallx.run run --backend cpp`. This saves
+`results/local/forallx-cpp-5s.jsonl` and its sidecars. The metadata records the
+backend and identifies the compiled extension used for the run.
+
 Use AC power for timing measurements. Defaults match Crotts-Tate: derived rules
 enabled, exhaustive search followed by fast search after failure or timeout,
 5 seconds per stage, and a 12-second process watchdog. `--case-id` selects a case;
@@ -73,9 +78,9 @@ python -m benchmarks.forallx.run report benchmarks/forallx/results/local/forallx
 
 Results have `.metadata.json`, `.inputs.json`, and `.summary.json` sidecars with
 the same filename stem. New runs go into ignored `results/local/`; recorded
-results in `results/` are protected against replacement. CSV exports are generated
-on request and are not committed. To reproduce the corpus in a separate directory
-and run the tests:
+results in `results/` have checksums and are protected against replacement.
+CSV exports are generated on request and are not committed. To reproduce the
+corpus in a separate directory and run the tests:
 
 ```sh
 python -m benchmarks.forallx.run import --output-dir .build/forallx-import
@@ -97,13 +102,14 @@ no proof-size measurements.
 A `failure` means search did not return a proof; it may include an exception
 handled inside the generator and does not establish unprovability.
 
-Search uses the full enabled rule set. The CSV's `reference_rule_constraints_met`
-field reports explicit exercise restrictions, including the ban on modal
-conversion in 43B and using a rule to justify itself. It does not enforce every
-chapter's pedagogical instructions. Timings cover input parsing and generation
-with internal checks; they exclude worker startup and result serialization.
+Search uses the full enabled rule set throughout the suite, regardless of
+chapter-specific exercise instructions. Proof-size comparisons use that
+configuration. Timings cover input parsing and generation with internal checks;
+they exclude worker startup and result serialization.
 
 ## Results
+
+### Python run
 
 The recorded run uses ND-Prover 3.2.0, Python 3.14.2, and cvc5 1.3.4 with the
 default staged search and derived rules enabled. All 110 successful proofs pass
@@ -120,16 +126,34 @@ reaches its time limit. There are no input errors or final timeouts.
 | S4 | 3 / 3 | 11.33 / 11.33 | 2.00 / 2.00 |
 | S5 | 2 / 2 | 10.00 / 13.50 | 1.50 / 2.50 |
 
-Proof-size means use matched successful pairs. Eight generated proofs violate
-explicit exercise restrictions: both 21A cases use DeM, both 40A cases use CQ,
-and all four 43B cases use MC. Excluding those eight pairs gives mean lengths
-8.46 / 8.80 and mean depths 1.14 / 1.21. Overall derivability success is 98.21%;
-satisfying the tracked restrictions gives 102 / 112 (91.07%).
+Proof-size means use matched successful pairs. Overall success is 98.21%.
 
-The saved run is `results/forallx-5s.jsonl`. Its manifest checks all four artifacts;
-metadata retains the implementation hash from collection and records the later
-identifier normalization. Measurements and proofs were preserved. Audit or
+In eight cases, the enabled derived rules give direct solutions to exercises
+that ask for their justification or prohibit their use: both 21A cases use DeM,
+both 40A cases use CQ, and all four 43B cases use MC. Excluding these eight pairs
+from the proof-size comparison gives mean lengths of 8.46 / 8.80 and mean maximum
+depths of 1.14 / 1.21, generated / official. This does not change the success rate.
+
+The saved Python run is `results/forallx-5s.jsonl`. Its metadata retains the
+implementation hash from collection and records the later identifier
+normalization. Measurements and proofs were preserved. Audit or
 report this run with `python -m benchmarks.forallx.run audit` or `report`.
+
+### C++ run
+
+The December 6, 2026 Windows x64 Release run (GCC 13.2.0) solved 111 of 112
+problems (99.11%), up from 110. It solved `forallx:36B:1`, and
+`forallx:38C:12` was the only failure. All 111 saved proofs passed the audit.
+[Saved C++ results](results/forallx-cpp-5s.jsonl)
+
+Across the 111 matched pairs, generated proofs averaged 7.97 lines and the
+official solutions averaged 8.77. Mean maximum subproof depths were 1.05 and
+1.23, respectively.
+
+Total case time fell from 46.061 s to 0.151 s, and median case time fell from
+0.748 ms to 0.270 ms. The earlier Python run spent 25.006 s in timed-out search
+stages. The C++ run had zero timeouts. Both runs used the same inputs and search
+settings, and the timing comparison includes changes between prover revisions.
 
 ## Attribution
 

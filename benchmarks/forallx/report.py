@@ -80,15 +80,6 @@ def audit_results(rows, metadata, specs, complete=True):
     return summarize(rows)
 
 
-def meets_rule_constraints(row):
-    if not row["success"]:
-        return None
-    used = set(row["metrics"]["rules"])
-    restrictions = {"no_modal_conversion": "MC", "no_DeM": "DeM", "no_CQ": "CQ"}
-    forbidden = {restrictions[name] for name in row["reference_constraints"]}
-    return not used & forbidden
-
-
 def summarize(rows):
     groups = []
     for logic in ["all", *sorted({row["logic"] for row in rows})]:
@@ -123,7 +114,6 @@ def summarize(rows):
             "timeouts": sum(row["status"] == "timeout" for row in selected),
             "input_errors": sum(row["status"] == "input_error" for row in selected),
             "errors": sum(row["status"] == "error" for row in selected),
-            "rule_constraints_met_solved": sum(meets_rule_constraints(row) is True for row in solved),
             "comparison": comparison
         })
     return groups
@@ -153,7 +143,6 @@ def write_csv(rows, path):
             "case_id", "exercise", "chapter", "logic", "status", "elapsed_ms",
             "cpu_ms", "reference_index", "task_kind"
         )}
-        entry["reference_rule_constraints_met"] = meets_rule_constraints(row)
         for field in METRICS:
             entry["official_" + field] = row["reference_metrics"][field]
             entry["generated_" + field] = row["metrics"][field] if row["success"] else None

@@ -2,7 +2,7 @@ import time
 
 from nd_prover import *
 
-from ..proofs import count_proof, make_problem, proof_shape, serialize_proof
+from ..proofs import count_proof, load_cpp_prover, make_problem, proof_shape, serialize_proof
 
 
 def empty_result(spec):
@@ -22,6 +22,7 @@ def empty_result(spec):
 
 
 def run_one(spec, settings):
+    search = load_cpp_prover().prove if settings.get("backend") == "cpp" else prove
     row = empty_result(spec)
     wall, cpu = time.perf_counter(), time.process_time()
     try:
@@ -33,7 +34,7 @@ def run_one(spec, settings):
         try:
             for exhaustive in modes[settings["mode"]]:
                 start = time.perf_counter()
-                result = prove(
+                result = search(
                     problem.logic, problem.premises, problem.conclusion,
                     derived_rules=settings["derived_rules"],
                     exhaustive=exhaustive, timeout=settings["timeout_ms"]

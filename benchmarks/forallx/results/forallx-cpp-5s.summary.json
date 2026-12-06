@@ -1,0 +1,443 @@
+[
+  {
+    "group": "all",
+    "cases": 112,
+    "solved": 111,
+    "success_percent": 99.10714285714286,
+    "total_case_seconds": 0.15141340007539839,
+    "failures": 1,
+    "timeouts": 0,
+    "input_errors": 0,
+    "errors": 0,
+    "comparison": {
+      "pairs": 111,
+      "proof_lines": {
+        "generated_mean": 7.972972972972973,
+        "official_mean": 8.774774774774775,
+        "mean_difference": -0.8018018018018018,
+        "lower": 26,
+        "equal": 84,
+        "higher": 1
+      },
+      "generated_lines": {
+        "generated_mean": 6.4774774774774775,
+        "official_mean": 7.2792792792792795,
+        "mean_difference": -0.8018018018018018,
+        "lower": 26,
+        "equal": 84,
+        "higher": 1
+      },
+      "assumptions": {
+        "generated_mean": 1.3153153153153154,
+        "official_mean": 1.5585585585585586,
+        "mean_difference": -0.24324324324324326,
+        "lower": 18,
+        "equal": 92,
+        "higher": 1
+      },
+      "distinct_rules": {
+        "generated_mean": 3.900900900900901,
+        "official_mean": 4.288288288288288,
+        "mean_difference": -0.38738738738738737,
+        "lower": 20,
+        "equal": 89,
+        "higher": 2
+      },
+      "max_subproof_depth": {
+        "generated_mean": 1.054054054054054,
+        "official_mean": 1.2342342342342343,
+        "mean_difference": -0.18018018018018017,
+        "lower": 15,
+        "equal": 95,
+        "higher": 1
+      },
+      "subproof_count": {
+        "generated_mean": 1.3153153153153154,
+        "official_mean": 1.5585585585585586,
+        "mean_difference": -0.24324324324324326,
+        "lower": 18,
+        "equal": 92,
+        "higher": 1
+      },
+      "median_line_ratio": 1.0
+    }
+  },
+  {
+    "group": "FOL",
+    "cases": 51,
+    "solved": 50,
+    "success_percent": 98.03921568627452,
+    "total_case_seconds": 0.10485600004903972,
+    "failures": 1,
+    "timeouts": 0,
+    "input_errors": 0,
+    "errors": 0,
+    "comparison": {
+      "pairs": 50,
+      "proof_lines": {
+        "generated_mean": 8.12,
+        "official_mean": 8.52,
+        "mean_difference": -0.4,
+        "lower": 5,
+        "equal": 45,
+        "higher": 0
+      },
+      "generated_lines": {
+        "generated_mean": 6.38,
+        "official_mean": 6.78,
+        "mean_difference": -0.4,
+        "lower": 5,
+        "equal": 45,
+        "higher": 0
+      },
+      "assumptions": {
+        "generated_mean": 1.04,
+        "official_mean": 1.14,
+        "mean_difference": -0.1,
+        "lower": 4,
+        "equal": 46,
+        "higher": 0
+      },
+      "distinct_rules": {
+        "generated_mean": 4.22,
+        "official_mean": 4.46,
+        "mean_difference": -0.24,
+        "lower": 5,
+        "equal": 45,
+        "higher": 0
+      },
+      "max_subproof_depth": {
+        "generated_mean": 0.96,
+        "official_mean": 1.04,
+        "mean_difference": -0.08,
+        "lower": 3,
+        "equal": 47,
+        "higher": 0
+      },
+      "subproof_count": {
+        "generated_mean": 1.04,
+        "official_mean": 1.14,
+        "mean_difference": -0.1,
+        "lower": 4,
+        "equal": 46,
+        "higher": 0
+      },
+      "median_line_ratio": 1.0
+    }
+  },
+  {
+    "group": "K",
+    "cases": 10,
+    "solved": 10,
+    "success_percent": 100.0,
+    "total_case_seconds": 0.005696600070223212,
+    "failures": 0,
+    "timeouts": 0,
+    "input_errors": 0,
+    "errors": 0,
+    "comparison": {
+      "pairs": 10,
+      "proof_lines": {
+        "generated_mean": 6.3,
+        "official_mean": 8.6,
+        "mean_difference": -2.3,
+        "lower": 4,
+        "equal": 6,
+        "higher": 0
+      },
+      "generated_lines": {
+        "generated_mean": 5.3,
+        "official_mean": 7.6,
+        "mean_difference": -2.3,
+        "lower": 4,
+        "equal": 6,
+        "higher": 0
+      },
+      "assumptions": {
+        "generated_mean": 1.3,
+        "official_mean": 2.0,
+        "mean_difference": -0.7,
+        "lower": 4,
+        "equal": 6,
+        "higher": 0
+      },
+      "distinct_rules": {
+        "generated_mean": 2.7,
+        "official_mean": 4.1,
+        "mean_difference": -1.4,
+        "lower": 4,
+        "equal": 6,
+        "higher": 0
+      },
+      "max_subproof_depth": {
+        "generated_mean": 0.8,
+        "official_mean": 1.5,
+        "mean_difference": -0.7,
+        "lower": 4,
+        "equal": 6,
+        "higher": 0
+      },
+      "subproof_count": {
+        "generated_mean": 1.3,
+        "official_mean": 2.0,
+        "mean_difference": -0.7,
+        "lower": 4,
+        "equal": 6,
+        "higher": 0
+      },
+      "median_line_ratio": 1.0
+    }
+  },
+  {
+    "group": "S4",
+    "cases": 3,
+    "solved": 3,
+    "success_percent": 100.0,
+    "total_case_seconds": 0.013392699998803437,
+    "failures": 0,
+    "timeouts": 0,
+    "input_errors": 0,
+    "errors": 0,
+    "comparison": {
+      "pairs": 3,
+      "proof_lines": {
+        "generated_mean": 11.333333333333334,
+        "official_mean": 11.333333333333334,
+        "mean_difference": 0.0,
+        "lower": 0,
+        "equal": 3,
+        "higher": 0
+      },
+      "generated_lines": {
+        "generated_mean": 9.666666666666666,
+        "official_mean": 9.666666666666666,
+        "mean_difference": 0.0,
+        "lower": 0,
+        "equal": 3,
+        "higher": 0
+      },
+      "assumptions": {
+        "generated_mean": 2.0,
+        "official_mean": 2.0,
+        "mean_difference": 0.0,
+        "lower": 0,
+        "equal": 3,
+        "higher": 0
+      },
+      "distinct_rules": {
+        "generated_mean": 4.333333333333333,
+        "official_mean": 4.333333333333333,
+        "mean_difference": 0.0,
+        "lower": 0,
+        "equal": 3,
+        "higher": 0
+      },
+      "max_subproof_depth": {
+        "generated_mean": 2.0,
+        "official_mean": 2.0,
+        "mean_difference": 0.0,
+        "lower": 0,
+        "equal": 3,
+        "higher": 0
+      },
+      "subproof_count": {
+        "generated_mean": 2.0,
+        "official_mean": 2.0,
+        "mean_difference": 0.0,
+        "lower": 0,
+        "equal": 3,
+        "higher": 0
+      },
+      "median_line_ratio": 1.0
+    }
+  },
+  {
+    "group": "S5",
+    "cases": 2,
+    "solved": 2,
+    "success_percent": 100.0,
+    "total_case_seconds": 0.002555200015194714,
+    "failures": 0,
+    "timeouts": 0,
+    "input_errors": 0,
+    "errors": 0,
+    "comparison": {
+      "pairs": 2,
+      "proof_lines": {
+        "generated_mean": 10.0,
+        "official_mean": 13.5,
+        "mean_difference": -3.5,
+        "lower": 1,
+        "equal": 1,
+        "higher": 0
+      },
+      "generated_lines": {
+        "generated_mean": 8.5,
+        "official_mean": 12.0,
+        "mean_difference": -3.5,
+        "lower": 1,
+        "equal": 1,
+        "higher": 0
+      },
+      "assumptions": {
+        "generated_mean": 1.5,
+        "official_mean": 2.5,
+        "mean_difference": -1.0,
+        "lower": 1,
+        "equal": 1,
+        "higher": 0
+      },
+      "distinct_rules": {
+        "generated_mean": 5.0,
+        "official_mean": 5.5,
+        "mean_difference": -0.5,
+        "lower": 1,
+        "equal": 1,
+        "higher": 0
+      },
+      "max_subproof_depth": {
+        "generated_mean": 1.5,
+        "official_mean": 2.5,
+        "mean_difference": -1.0,
+        "lower": 1,
+        "equal": 1,
+        "higher": 0
+      },
+      "subproof_count": {
+        "generated_mean": 1.5,
+        "official_mean": 2.5,
+        "mean_difference": -1.0,
+        "lower": 1,
+        "equal": 1,
+        "higher": 0
+      },
+      "median_line_ratio": 0.7941176470588236
+    }
+  },
+  {
+    "group": "T",
+    "cases": 2,
+    "solved": 2,
+    "success_percent": 100.0,
+    "total_case_seconds": 0.009442899958230555,
+    "failures": 0,
+    "timeouts": 0,
+    "input_errors": 0,
+    "errors": 0,
+    "comparison": {
+      "pairs": 2,
+      "proof_lines": {
+        "generated_mean": 10.0,
+        "official_mean": 8.5,
+        "mean_difference": 1.5,
+        "lower": 0,
+        "equal": 1,
+        "higher": 1
+      },
+      "generated_lines": {
+        "generated_mean": 9.5,
+        "official_mean": 8.0,
+        "mean_difference": 1.5,
+        "lower": 0,
+        "equal": 1,
+        "higher": 1
+      },
+      "assumptions": {
+        "generated_mean": 1.0,
+        "official_mean": 1.5,
+        "mean_difference": -0.5,
+        "lower": 1,
+        "equal": 1,
+        "higher": 0
+      },
+      "distinct_rules": {
+        "generated_mean": 6.0,
+        "official_mean": 5.0,
+        "mean_difference": 1.0,
+        "lower": 0,
+        "equal": 1,
+        "higher": 1
+      },
+      "max_subproof_depth": {
+        "generated_mean": 1.0,
+        "official_mean": 1.0,
+        "mean_difference": 0.0,
+        "lower": 0,
+        "equal": 2,
+        "higher": 0
+      },
+      "subproof_count": {
+        "generated_mean": 1.0,
+        "official_mean": 1.5,
+        "mean_difference": -0.5,
+        "lower": 1,
+        "equal": 1,
+        "higher": 0
+      },
+      "median_line_ratio": 1.1363636363636362
+    }
+  },
+  {
+    "group": "TFL",
+    "cases": 44,
+    "solved": 44,
+    "success_percent": 100.0,
+    "total_case_seconds": 0.015469999983906746,
+    "failures": 0,
+    "timeouts": 0,
+    "input_errors": 0,
+    "errors": 0,
+    "comparison": {
+      "pairs": 44,
+      "proof_lines": {
+        "generated_mean": 7.7727272727272725,
+        "official_mean": 8.727272727272727,
+        "mean_difference": -0.9545454545454546,
+        "lower": 16,
+        "equal": 28,
+        "higher": 0
+      },
+      "generated_lines": {
+        "generated_mean": 6.409090909090909,
+        "official_mean": 7.363636363636363,
+        "mean_difference": -0.9545454545454546,
+        "lower": 16,
+        "equal": 28,
+        "higher": 0
+      },
+      "assumptions": {
+        "generated_mean": 1.5909090909090908,
+        "official_mean": 1.8636363636363635,
+        "mean_difference": -0.2727272727272727,
+        "lower": 8,
+        "equal": 35,
+        "higher": 1
+      },
+      "distinct_rules": {
+        "generated_mean": 3.6363636363636362,
+        "official_mean": 4.045454545454546,
+        "mean_difference": -0.4090909090909091,
+        "lower": 10,
+        "equal": 33,
+        "higher": 1
+      },
+      "max_subproof_depth": {
+        "generated_mean": 1.1363636363636365,
+        "official_mean": 1.2954545454545454,
+        "mean_difference": -0.1590909090909091,
+        "lower": 7,
+        "equal": 36,
+        "higher": 1
+      },
+      "subproof_count": {
+        "generated_mean": 1.5909090909090908,
+        "official_mean": 1.8636363636363635,
+        "mean_difference": -0.2727272727272727,
+        "lower": 8,
+        "equal": 35,
+        "higher": 1
+      },
+      "median_line_ratio": 1.0
+    }
+  }
+]

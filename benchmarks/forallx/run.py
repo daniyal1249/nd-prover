@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from ..common import environment_metadata, file_hash, repair_jsonl
-from ..proofs import count_proof, proof_shape, restore_proof
+from ..proofs import PROVER_BACKENDS, count_proof, proof_backend_metadata, proof_shape, restore_proof
 from ..worker import Worker, WorkerError, WorkerTimeout
 from .corpus import (
     COMMIT, DEFAULT_SOURCE, DIRECTORY, EDITION, REPOSITORY, SOURCE,
@@ -60,6 +60,7 @@ def metadata_for(specs, settings):
     return {
         "schema_version": 1, "suite": "forall x: Calgary",
         **environment_metadata("forallx"), **settings,
+        **proof_backend_metadata(settings.get("backend", "python")),
         "edition": EDITION, "source_commit": COMMIT,
         "source_manifest_sha256": file_hash(SOURCE_MANIFEST),
         "corpus_sha256": file_hash(SOURCE),
@@ -90,7 +91,7 @@ def run_benchmark(specs, output, settings, resume=True):
     if not specs or any(not spec.reference["validated"] for spec in specs):
         raise ValueError("Each benchmark problem must have a checked official reference.")
     if any(uses_identity(spec.premises, spec.conclusion) for spec in specs):
-        raise ValueError("Identity is not supported by the proof generator.")
+        raise ValueError("Identity problems are outside the recorded Calgary corpus.")
     output, metadata_path, inputs_path, summary_path = artifact_paths(output)
     if output.suffix != ".jsonl":
         raise ValueError("Use a .jsonl result filename.")
@@ -223,6 +224,7 @@ def main():
     run.add_argument("--timeout-ms", type=positive, default=5000)
     run.add_argument("--hard-timeout-ms", type=positive)
     run.add_argument("--mode", choices=("staged", "exhaustive", "fast"), default="staged")
+    run.add_argument("--backend", choices=PROVER_BACKENDS, default="python")
     run.add_argument("--derived-rules", action=argparse.BooleanOptionalAction, default=True)
     run.add_argument("--start", type=positive, default=1)
     run.add_argument("--end", type=positive)
@@ -268,10 +270,10 @@ def main():
             hard = args.hard_timeout_ms or stages * args.timeout_ms + 2000
             if hard < stages * args.timeout_ms:
                 raise ValueError("The watchdog must cover all search stages.")
-            output = args.output or DIRECTORY / \
-                f"results/local/forallx-{args.timeout_ms / 1000:g}s.jsonl"
+            stem = "forallx-cpp" if args.backend == "cpp" else "forallx"
+            output = args.output or DIRECTORY / f"results/local/{stem}-{args.timeout_ms / 1000:g}s.jsonl"
             return run_benchmark(selected, output, {
-                "mode": args.mode, "timeout_ms": args.timeout_ms,
+                "backend": args.backend, "mode": args.mode, "timeout_ms": args.timeout_ms,
                 "hard_timeout_ms": hard, "derived_rules": args.derived_rules
             }, resume=not args.no_resume)
         rows, groups = load_run(args.results, specs, complete=args.command == "audit")

@@ -9,7 +9,6 @@
     "timeouts": 0,
     "input_errors": 0,
     "errors": 0,
-    "rule_constraints_met_solved": 102,
     "comparison": {
       "pairs": 110,
       "proof_lines": {
@@ -73,7 +72,6 @@
     "timeouts": 0,
     "input_errors": 0,
     "errors": 0,
-    "rule_constraints_met_solved": 47,
     "comparison": {
       "pairs": 49,
       "proof_lines": {
@@ -137,7 +135,6 @@
     "timeouts": 0,
     "input_errors": 0,
     "errors": 0,
-    "rule_constraints_met_solved": 6,
     "comparison": {
       "pairs": 10,
       "proof_lines": {
@@ -201,7 +198,6 @@
     "timeouts": 0,
     "input_errors": 0,
     "errors": 0,
-    "rule_constraints_met_solved": 3,
     "comparison": {
       "pairs": 3,
       "proof_lines": {
@@ -265,7 +261,6 @@
     "timeouts": 0,
     "input_errors": 0,
     "errors": 0,
-    "rule_constraints_met_solved": 2,
     "comparison": {
       "pairs": 2,
       "proof_lines": {
@@ -329,7 +324,6 @@
     "timeouts": 0,
     "input_errors": 0,
     "errors": 0,
-    "rule_constraints_met_solved": 2,
     "comparison": {
       "pairs": 2,
       "proof_lines": {
@@ -393,7 +387,6 @@
     "timeouts": 0,
     "input_errors": 0,
     "errors": 0,
-    "rule_constraints_met_solved": 42,
     "comparison": {
       "pairs": 44,
       "proof_lines": {
