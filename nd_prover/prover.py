@@ -21,6 +21,7 @@ from .sat import _ValiditySession
 
 
 _SEARCH_CACHE_SIZE = 4096
+_MAX_SPECULATIVE_DEPTH = 48
 
 
 @lru_cache(maxsize=_SEARCH_CACHE_SIZE)
@@ -36,12 +37,14 @@ class ProverError(Exception):
 class ProofSearchResult:
     status: str
     problem: Problem = None
+    reason: str = None
 
 
 @dataclass
 class ProofCompletionResult:
     status: str
     proof: "_Proof" = None
+    reason: str = None
 
 
 class _ProofObject:
@@ -312,6 +315,13 @@ class _Proof(_ProofObject):
 
     def score(self):
         return self.line_count, self.ip_count
+
+    def non_reiteration_count(self):
+        return sum(
+            obj.rule != "R"
+            if obj.is_line() else obj.non_reiteration_count()
+            for obj in self.seq
+        )
 
 
 class Eliminator:
@@ -697,9 +707,8 @@ class Eliminator:
         goal = proof.goal
         branches = []
 
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Or)):
-                continue
+        for obj in proof.lines_of_type(Or):
+            f = obj.formula
             if f.left in proof.formulas or f.right in proof.formulas:
                 continue
 
@@ -708,7 +717,7 @@ class Eliminator:
 
             if subproof1 is None:
                 assumption1 = _Line(f.left, "AS", ())
-                subproof1 = _Proof(proof.seq + [assumption1], goal)
+                subproof1 = proof.fork(goal, assumption1)
                 p1 = prover.new(subproof1)
                 if not p1.prove():
                     continue
@@ -720,7 +729,7 @@ class Eliminator:
 
             if subproof2 is None:
                 assumption2 = _Line(f.right, "AS", ())
-                subproof2 = _Proof(seq + [assumption2], goal)
+                subproof2 = proof.fork(goal, *objs, assumption2)
                 p2 = prover.new(subproof2, copy_seen=True)
                 if not p2.prove():
                     continue
@@ -729,7 +738,7 @@ class Eliminator:
 
             line = _Line(goal, "∨E", (obj.id, subproof1.id, subproof2.id))
             objs.append(line)
-            branch = _Proof(proof.seq + objs, goal)
+            branch = proof.fork(goal, *objs)
             branches.append(branch)
             if not prover.exhaustive:
                 break
@@ -759,6 +768,9 @@ class Eliminator:
                 continue
 
             c = _fresh_constant(proof)
+            if c is None:
+                prover.note_limit("fresh_constants")
+                continue
             inner = sub_term(f.inner, f.var, lambda: c)
             subproof = _find_subproof(proof.seq, inner, goal)
 
@@ -784,16 +796,15 @@ class Eliminator:
     @staticmethod
     def NotE_force(prover):
         proof = prover.proof
-        if not proof.lines_of_type(Not):
+        negations = proof.lines_of_type(Not)
+        if not negations:
             return False
         if prover._is_invalid(Bot()):
             return False
 
         branches = []
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Not)):
-                continue
-            branch = _Proof(proof.seq, f.inner)
+        for obj in negations:
+            branch = proof.fork(obj.formula.inner)
             p = prover.new(branch)
             if not p.prove():
                 continue
@@ -809,19 +820,13 @@ class Eliminator:
     @staticmethod
     def ImpE_force(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Imp)):
-                continue
+        for obj in proof.lines_of_type(Imp):
+            f = obj.formula
             if f.right in proof.formulas:
                 continue
 
-            ds, es = prover.domain_semantics, prover.equality_semantics
-            result = check_validity(
-                prover.logic, proof.eff_assumptions, f.left, ds, es
-            )
-
-            if result.status != "invalid":
-                branch = _Proof(proof.seq, f.left)
+            if not prover._is_invalid(f.left):
+                branch = proof.fork(f.left)
                 p = prover.new(branch)
                 if p.prove():
                     branch.pop_reiteration(prover.protected)
@@ -833,22 +838,17 @@ class Eliminator:
     @staticmethod
     def IffE_force(prover):
         proof = prover.proof
-        for obj in proof.seq:
-            if not (obj.is_line() and isinstance(f := obj.formula, Iff)):
-                continue
+        for obj in proof.lines_of_type(Iff):
+            f = obj.formula
             if f.left in proof.formulas or f.right in proof.formulas:
                 continue
 
-            ds, es = prover.domain_semantics, prover.equality_semantics
-            result = check_validity(
-                prover.logic, proof.eff_assumptions, f.left, ds, es
-            )
-            if result.status == "invalid":
+            if prover._is_invalid(f.left):
                 continue
 
             branches = []
             for formula in (f.left, f.right):
-                branch = _Proof(proof.seq, formula)
+                branch = proof.fork(formula)
                 p = prover.new(branch, copy_seen=True)
                 if not p.prove():
                     continue
@@ -865,33 +865,56 @@ class Eliminator:
         return False
 
 
+def _run_steps(steps):
+    stack = [steps]
+    result = None
+    while stack:
+        try:
+            child = stack[-1].send(result)
+        except StopIteration as done:
+            stack.pop()
+            result = done.value
+        else:
+            stack.append(child._attempt())
+            result = None
+    return result
+
+
 class Introducer:
 
     @staticmethod
     def intro(prover):
+        return _run_steps(Introducer._intro(prover))
+
+    @staticmethod
+    def _intro(prover):
         match prover.proof.goal:
             case Not():
-                return Introducer.NotI(prover)
+                return (yield from Introducer._not_i(prover))
             case And():
-                return Introducer.AndI(prover)
+                return (yield from Introducer._and_i(prover))
             case Or():
                 return Introducer.OrI(prover)
             case Imp():
-                return Introducer.ImpI(prover)
+                return (yield from Introducer._imp_i(prover))
             case Iff():
-                return Introducer.IffI(prover)
+                return (yield from Introducer._iff_i(prover))
             case Forall():
-                return Introducer.ForallI(prover)
+                return (yield from Introducer._forall_i(prover))
             case Exists():
                 return Introducer.ExistsI(prover)
             case Box():
-                return Introducer.BoxI(prover)
+                return (yield from Introducer._box_i(prover))
             case Dia():
-                return Introducer.DefDia(prover)
+                return (yield from Introducer._def_dia(prover))
         return False
 
     @staticmethod
     def NotI(prover):
+        return _run_steps(Introducer._not_i(prover))
+
+    @staticmethod
+    def _not_i(prover):
         proof = prover.proof
         inner = proof.goal.inner
         subproof = _find_subproof(proof.seq, inner, Bot())
@@ -909,9 +932,9 @@ class Introducer:
             #     return False
 
             assumption = _Line(inner, "AS", ())
-            subproof = _Proof(proof.seq + [assumption], Bot())
-            p = prover.new(subproof, ip=False)
-            if not p.prove():
+            subproof = proof.fork(Bot(), assumption)
+            p = prover.new(subproof, ip=False, structural=True)
+            if not (yield p):
                 return False
             subproof.seq = subproof.seq[len(proof.seq):]
 
@@ -922,26 +945,30 @@ class Introducer:
 
     @staticmethod
     def AndI(prover):
+        return _run_steps(Introducer._and_i(prover))
+
+    @staticmethod
+    def _and_i(prover):
         proof = prover.proof
         left, right = proof.goal.left, proof.goal.right
         branches = []
 
         for conjunct1, conjunct2 in [(left, right), (right, left)]:
-            branch1 = _Proof(proof.seq, conjunct1)
-            p1 = prover.new(branch1, copy_seen=True)
-            if not p1.prove():
+            branch1 = proof.fork(conjunct1)
+            p1 = prover.new(branch1, copy_seen=True, structural=True)
+            if not (yield p1):
                 continue
             conjunct1_id = branch1.pop_reiteration(prover.protected)
 
-            branch2 = _Proof(branch1.seq, conjunct2)
-            p2 = prover.new(branch2)
-            if not p2.prove():
+            branch2 = branch1.fork(conjunct2)
+            p2 = prover.new(branch2, structural=True)
+            if not (yield p2):
                 continue
             conjunct2_id = branch2.pop_reiteration(prover.protected)
 
             line = _Line(proof.goal, "∧I", (conjunct1_id, conjunct2_id))
             branch2.add(line)
-            branches.append(branch2)
+            prover.add_branch(branches, branch2)
             if not prover.exhaustive:
                 break
 
@@ -961,13 +988,8 @@ class Introducer:
                 return True
 
         for disjunct in (left, right):
-            ds, es = prover.domain_semantics, prover.equality_semantics
-            result = check_validity(
-                prover.logic, proof.eff_assumptions, disjunct, ds, es
-            )
-
-            if result.status != "invalid":
-                branch = _Proof(proof.seq, disjunct)
+            if not prover._is_invalid(disjunct):
+                branch = proof.fork(disjunct)
                 p = prover.new(branch)
                 if not p.prove():
                     continue
@@ -983,6 +1005,10 @@ class Introducer:
 
     @staticmethod
     def ImpI(prover):
+        return _run_steps(Introducer._imp_i(prover))
+
+    @staticmethod
+    def _imp_i(prover):
         proof = prover.proof
         left, right = proof.goal.left, proof.goal.right
         subproof = _find_subproof(proof.seq, left, right)
@@ -990,9 +1016,9 @@ class Introducer:
 
         if not found:
             assumption = _Line(left, "AS", ())
-            subproof = _Proof(proof.seq + [assumption], right)
-            p = prover.new(subproof, copy_seen=True)
-            if not p.prove():
+            subproof = proof.fork(right, assumption)
+            p = prover.new(subproof, copy_seen=True, structural=True)
+            if not (yield p):
                 return False
             subproof.seq = subproof.seq[len(proof.seq):]
 
@@ -1003,6 +1029,10 @@ class Introducer:
 
     @staticmethod
     def IffI(prover):
+        return _run_steps(Introducer._iff_i(prover))
+
+    @staticmethod
+    def _iff_i(prover):
         proof = prover.proof
         left, right = proof.goal.left, proof.goal.right
 
@@ -1011,9 +1041,9 @@ class Introducer:
 
         if subproof1 is None:
             assumption1 = _Line(left, "AS", ())
-            subproof1 = _Proof(proof.seq + [assumption1], right)
-            p1 = prover.new(subproof1)
-            if not p1.prove():
+            subproof1 = proof.fork(right, assumption1)
+            p1 = prover.new(subproof1, structural=True)
+            if not (yield p1):
                 return False
             subproof1.seq = subproof1.seq[len(proof.seq):]
             objs.append(subproof1)
@@ -1023,9 +1053,9 @@ class Introducer:
 
         if subproof2 is None:
             assumption2 = _Line(right, "AS", ())
-            subproof2 = _Proof(seq + [assumption2], left)
-            p2 = prover.new(subproof2)
-            if not p2.prove():
+            subproof2 = proof.fork(left, *objs, assumption2)
+            p2 = prover.new(subproof2, structural=True)
+            if not (yield p2):
                 return False
             subproof2.seq = subproof2.seq[len(seq):]
             objs.append(subproof2)
@@ -1037,12 +1067,20 @@ class Introducer:
 
     @staticmethod
     def ForallI(prover):
+        return _run_steps(Introducer._forall_i(prover))
+
+    @staticmethod
+    def _forall_i(prover):
         proof = prover.proof
         c = _fresh_constant(proof)
+        if c is None:
+            prover.note_limit("fresh_constants")
+            return False
+
         inner = sub_term(proof.goal.inner, proof.goal.var, lambda: c)
-        branch = _Proof(proof.seq, inner)
-        p = prover.new(branch)
-        if not p.prove():
+        branch = proof.fork(inner)
+        p = prover.new(branch, structural=True)
+        if not (yield p):
             return False
 
         inner_id = branch.pop_reiteration(prover.protected)
@@ -1084,6 +1122,10 @@ class Introducer:
 
     @staticmethod
     def BoxI(prover):
+        return _run_steps(Introducer._box_i(prover))
+
+    @staticmethod
+    def _box_i(prover):
         proof = prover.proof
         subproof = _find_subproof(proof.seq, BoxMarker(), proof.goal.inner)
         found = subproof is not None
@@ -1091,10 +1133,11 @@ class Introducer:
         if not found:
             assumption = _Line(BoxMarker(), "AS", ())
             subproof = _Proof([assumption], proof.goal.inner)
-            subproof.used_constants.update(proof.used_constants)
+            subproof.inherit_constants(proof.used_constants)
             Eliminator.strict_elim(prover, subproof)
-            p = prover.new(subproof, ip=True)  # FIX: copy?
-            if not p.prove():
+            p = prover.new(subproof, ip=True, structural=True)  # FIX: copy?
+
+            if not (yield p):
                 return False
 
         line = _Line(proof.goal, "☐I", (subproof.id,))
@@ -1104,11 +1147,15 @@ class Introducer:
 
     @staticmethod
     def DefDia(prover):
+        return _run_steps(Introducer._def_dia(prover))
+
+    @staticmethod
+    def _def_dia(prover):
         proof = prover.proof
         expanded = Not(Box(Not(proof.goal.inner)))
-        branch = _Proof(proof.seq, expanded)
-        p = prover.new(branch, ip=False, copy_seen=True)
-        if not p.prove():
+        branch = proof.fork(expanded)
+        p = prover.new(branch, ip=False, copy_seen=True, structural=True)
+        if not (yield p):
             return False
 
         expanded_id = branch.pop_reiteration(prover.protected)
@@ -1118,7 +1165,7 @@ class Introducer:
         return True
 
     @staticmethod
-    def IP(prover):
+    def IP(prover, best_score=None):
         proof = prover.proof
         not_goal = Not(proof.goal)
         subproof = _find_subproof(proof.seq, not_goal, Bot())
@@ -1136,8 +1183,18 @@ class Introducer:
             #     return False
 
             assumption = _Line(not_goal, "AS", ())
-            subproof = _Proof(proof.seq + [assumption], Bot())
-            p = prover.new(subproof, ip=False)
+            subproof = proof.fork(Bot(), assumption)
+            line_limit = None
+            if best_score is not None:
+                best_lines, best_ip = best_score
+                line_limit = best_lines - 1
+                if proof.ip_count + 1 >= best_ip:
+                    line_limit -= 1
+
+            copy_seen = line_limit is not None
+            p = prover.new(
+                subproof, ip=False, copy_seen=copy_seen, line_limit=line_limit
+            )
             if not p.prove():
                 return False
             subproof.seq = subproof.seq[len(proof.seq):]
@@ -1149,6 +1206,9 @@ class Introducer:
 
 
 class _SearchCache:
+
+    def __init__(self):
+        self.resource_limit = None
 
     @cached_property
     def validity_session(self):
@@ -1193,7 +1253,9 @@ class Prover:
         seen=None,
         deadline=None,
         protected=(),
-        _cache=None
+        _cache=None,
+        _speculative_depth=0,
+        _line_limit=None
     ):
         self.logic = logic
         self.intuitionistic = intuitionistic(logic)
@@ -1215,15 +1277,36 @@ class Prover:
         self.deadline = deadline
         self.protected = protected
         self._cache = _SearchCache() if _cache is None else _cache
+        self._speculative_depth = _speculative_depth
+        self._line_limit = _line_limit
 
     def prove(self):
-        self.check_timeout()
+        return _run_steps(self._attempt())
 
+    def _attempt(self):
+        self.check_timeout()
+        if self._speculative_depth >= _MAX_SPECULATIVE_DEPTH:
+            self.note_limit("depth_limit")
+            return False
+
+        try:
+            proved = yield from self._prove()
+            if proved and self._line_limit is not None:
+                return self.within_line_limit()
+            return proved
+        except RecursionError:
+            self.note_limit("depth_limit")
+            return False
+
+    def _prove(self):
         if Eliminator.elim(self):
             return True
+        if self._line_limit is not None and not self.within_line_limit():
+            return False
         if not self.enter_state():
             return False
-        if Introducer.intro(self):
+
+        if (yield from Introducer._intro(self)):
             return True
 
         strategies = (
@@ -1232,7 +1315,6 @@ class Prover:
             lambda p: Eliminator.IffE_force(p) and p.prove(),
             lambda p: p.first_order and Eliminator.ExistsE(p),
             lambda p: Eliminator.OrE(p),
-            lambda p: p.ip and Introducer.IP(p),
         )
 
         branches = []
@@ -1243,12 +1325,40 @@ class Prover:
                 if not p.exhaustive:
                     break
 
+        if self.ip and (self.exhaustive or not branches):
+            p = self.new()
+            best_score = min((b.score() for b in branches), default=None)
+            if Introducer.IP(p, best_score):
+                branches.append(p.proof)
+
         return self.proof.commit_best_branch(branches)
 
-    def new(self, proof=None, ip=None, copy_seen=False):
+    def within_line_limit(self):
+        limit = self._line_limit
+        if limit is None or self.proof.line_count <= limit:
+            return True
+        return self.proof.non_reiteration_count() <= limit
+
+    def note_limit(self, reason):
+        if self._cache.resource_limit is None:
+            self._cache.resource_limit = reason
+
+    def new(
+        self, proof=None, ip=None, copy_seen=False, *,
+        line_limit=None, structural=False
+    ):
         proof = self.proof.copy() if proof is None else proof
         ip = self.ip if ip is None else ip
         seen = self.seen.copy() if copy_seen else self.seen
+
+        if line_limit is None:
+            line_limit = self._line_limit
+        elif self._line_limit is not None:
+            line_limit = min(line_limit, self._line_limit)
+
+        speculative_depth = self._speculative_depth
+        if not structural:
+            speculative_depth += 1
 
         return Prover(
             self.logic,
@@ -1261,7 +1371,9 @@ class Prover:
             seen,
             self.deadline,
             self.protected,
-            _cache=self._cache
+            _cache=self._cache,
+            _speculative_depth=speculative_depth,
+            _line_limit=line_limit
         )
 
     def _is_invalid(self, goal):
@@ -1290,7 +1402,20 @@ class Prover:
     def enter_state(self):
         proof = self.proof
         state = (frozenset(proof.formulas), proof.goal)
-        cost = (proof.line_count, proof.ip_count)
+        cost = proof.score()
+
+        if self.first_order or self.modal:
+            subproofs = frozenset(
+                (p.seq[0].formula, p.seq[-1].formula)
+                for p in proof._subproofs
+                if len(p.seq) > 1 and p.seq[-1].is_line()
+            )
+            state += (
+                frozenset(proof.eff_assumptions),
+                frozenset(proof.used_constants),
+                subproofs,
+                self.ip
+            )
 
         old_cost = self.seen.get(state)
         if old_cost is None or cost < old_cost:
@@ -1458,19 +1583,23 @@ def _ground_terms(proof, cache=None):
     return result
 
 
-def _fresh_constant(proof):
+def _fresh_constant(proof, excluded=()):
+    used = proof.used_constants
+    if excluded:
+        used = used.union(excluded)
+
     for obj in proof.seq:
         if not (obj.is_line() and not obj.is_eff_assumption):
             continue
         for c in sorted(constants(obj.formula), key=str):
-            if c not in proof.used_constants:
+            if c not in used:
                 return c
 
     for name in Func.names:
         c = Func(name, ())
-        if c not in proof.used_constants:
+        if c not in used:
             return c
-    raise ProverError()
+    return None
 
 
 def _search(
@@ -1501,12 +1630,14 @@ def _search(
     try:
         proved = p.prove()
     except TimeoutError:
-        return ProofCompletionResult("timeout")
+        return ProofCompletionResult("timeout", reason="deadline")
+    except RecursionError:
+        return ProofCompletionResult("failure", reason="depth_limit")
     except Exception:
         return ProofCompletionResult("failure")
 
     if not proved:
-        return ProofCompletionResult("failure")
+        return ProofCompletionResult("failure", reason=p._cache.resource_limit)
     return ProofCompletionResult("success", proof)
 
 
@@ -1519,9 +1650,12 @@ def complete_proof(
     exhaustive=True,
     timeout=None
 ):
-    # Preserve the input proof and its existing objects.
-    proof = deepcopy(proof)
-    protected = frozenset(proof.id_to_citers())
+    # Preserve the input proof and its existing objects
+    try:
+        proof = deepcopy(proof)
+        protected = frozenset(proof.id_to_citers())
+    except RecursionError:
+        return ProofCompletionResult("failure", reason="depth_limit")
 
     result = _search(
         logic,
@@ -1533,8 +1667,12 @@ def complete_proof(
         timeout,
         protected
     )
+
     if result.status == "success":
-        Processor.clean(proof, protected)
+        try:
+            Processor.clean(proof, protected)
+        except RecursionError:
+            return ProofCompletionResult("failure", reason="depth_limit")
     return result
 
 
@@ -1549,7 +1687,11 @@ def prove(
     timeout=None
 ):
     seq = [_Line(p, "PR", ()) for p in premises]
-    proof = _Proof(seq, conclusion)
+    try:
+        proof = _Proof(seq, conclusion)
+    except RecursionError:
+        return ProofSearchResult("failure", reason="depth_limit")
+
     result = _search(
         logic,
         proof,
@@ -1559,19 +1701,27 @@ def prove(
         exhaustive,
         timeout
     )
+
+    def checked_problem(candidate):
+        problem = Problem(
+            logic,
+            premises,
+            conclusion,
+            domain_semantics,
+            equality_semantics,
+            derived_rules
+        )
+        Processor.process(candidate, problem.proof, logic, len(premises))
+        if not problem.errors() and problem.conclusion_reached():
+            return problem
+
     if result.status != "success":
-        return ProofSearchResult(result.status)
+        return ProofSearchResult(result.status, reason=result.reason)
 
-    problem = Problem(
-        logic,
-        premises,
-        conclusion,
-        domain_semantics,
-        equality_semantics,
-        derived_rules
-    )
-
-    Processor.process(proof, problem.proof, logic, len(premises))
-    if problem.errors() or not problem.conclusion_reached():
+    try:
+        problem = checked_problem(result.proof)
+    except RecursionError:
+        return ProofSearchResult("failure", reason="depth_limit")
+    if problem is None:
         return ProofSearchResult("failure")
     return ProofSearchResult("success", problem)
